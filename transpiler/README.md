@@ -69,7 +69,7 @@ Para experimentar no Grafana, em um painel de tabela NOVO:
 5. Use o datasource MySQL de leitura e selecione um período com medições.
 6. Compare o resultado com as leituras de cada fase.
 
-Essa é uma validação manual. Não substitua as cinco dashboards automaticamente: seus indicadores atuais têm regras próprias, inclusive antecipação e agregações. Integração de publicação, atualização das cores/limites e portal de upload são etapas seguintes.
+As cinco dashboards provisionadas e a API do portal usam a política de laboratório em `transpiler/operacao.elt`. A publicação dessa política ocorre pelo build versionado. A compilação avulsa no S3 continua disponível para experimentar regras. Veja [a integração e o roteiro de validação](../PORTAL-TELEMETRIA.md).
 
 ## AWS
 

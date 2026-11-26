@@ -1,5 +1,6 @@
 """Execute generated SQL on a disposable MySQL 8, never on the production database."""
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+import json
 import os
 from pathlib import Path
 import unittest
@@ -90,6 +91,38 @@ class MySQLTests(unittest.TestCase):
     def test_short_spike(self):
         self.insert(0)
         self.assertEqual(self.query(), [])
+
+    def test_published_history_matches_compiler_for_overlapping_rules(self):
+        for seconds in (0, 5, 10, 15):
+            self.insert(seconds, a=94)
+        root = Path(__file__).parents[2]
+        catalogue = json.loads((root/'portal-react/queries.json').read_text())
+        history = json.loads((root/'observability/dashboards/historico.json').read_text())
+        panel = next(p for p in history['panels'] if p['id'] == 8)
+        published = catalogue['queries']['historico']
+        self.assertEqual(panel['targets'][0]['rawSql'], published['events'])
+        start_ms = int(self.start.replace(tzinfo=timezone.utc).timestamp() * 1000)
+        def fetch(sql):
+            query = (sql.replace('${__from}', str(start_ms))
+                        .replace('${__to}', str(start_ms+60000))
+                        .replace('${cabine:sqlstring}', "'cabine-002'"))
+            cur = self.db.cursor(dictionary=True)
+            try:
+                cur.execute(query)
+                return cur.fetchall()
+            finally:
+                cur.close()
+        policy = compile_source((root/'transpiler/operacao.elt').read_text(), catalogue['cabins'])
+        expected = []
+        for rule in policy['queries']:
+            cur = self.db.cursor(dictionary=True)
+            cur.execute(rule['sql'], {'start':self.start, 'end':self.start+timedelta(minutes=1)})
+            expected.extend((r['regra'], r['fase'], r['confirmado_em']) for r in cur)
+            cur.close()
+        actual = [(r['Regra'],r['Fase'],r['Confirmado']) for r in fetch(published['events'])]
+        self.assertCountEqual(actual, expected)
+        self.assertEqual(len(actual), 3)
+        self.assertEqual(fetch(published['counts'])[0]['criticos'], 1)
 
     def test_zero_duration_and_specific_phase(self):
         self.insert(0, a=95, b=95)

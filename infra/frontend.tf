@@ -73,3 +73,25 @@ resource "aws_eip_association" "frontend" {
 output "portal_url" {
   value = "https://${aws_eip.frontend.public_ip}"
 }
+
+# Only the portal service connects to the read-only database account.
+resource "aws_vpc_security_group_ingress_rule" "portal_mysql" {
+  security_group_id            = aws_security_group.database.id
+  referenced_security_group_id = aws_security_group.frontend.id
+  ip_protocol                  = "tcp"
+  from_port                    = 3306
+  to_port                      = 3306
+  description                  = "Portal React API para o RDS privado"
+}
+
+resource "aws_ssm_parameter" "portal_reader" {
+  name = "/${local.name}/portal/reader"
+  type = "SecureString"
+  value = jsonencode({
+    host     = aws_db_instance.mysql.address
+    database = var.db_initial_database_name
+    user     = "eletrometry_grafana"
+    password = random_password.grafana_reader.result
+    ca       = "/run/portal-db/rds.pem"
+  })
+}

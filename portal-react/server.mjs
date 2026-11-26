@@ -1,4 +1,5 @@
 // Portal do laboratório. HTTPS na EC2 e loopback no desenvolvimento.
+import {readBoard,databaseConfigured} from './telemetry.mjs';
 import http from 'node:http';
 import https from 'node:https';
 import {isIP} from 'node:net';
@@ -62,7 +63,13 @@ async function serve(req,res){
  const u=new URL(req.url,'http://'+host),path=u.pathname;
  if(path.startsWith('/portal-api/')){
   let op=path.slice('/portal-api/'.length);
-  if(req.method==='GET'&&op==='config')return json(res,{portal:true,grafana:!!upstream,aws:!!origin,user:current(req)});
+  if(req.method==='GET'&&op==='config')return json(res,{portal:true,telemetry:databaseConfigured,grafana:!!upstream,aws:!!origin,user:current(req)});
+  if(req.method==='GET'&&op.startsWith('boards/')){
+   const actor=current(req),view=op.slice(7);
+   if(!actor)fail(401,'Entre para ver a telemetria.');
+   if(!allowed(actor.role,view))fail(403,'Visão indisponível para este perfil.');
+   return json(res,await readBoard(view,u.searchParams));
+  }
   if(req.method==='GET'&&(op.startsWith('view/')||op==='snapshot')){
    const user=current(req);if(!user)fail(401,'Entre para acessar as dashboards.');
    if(op.startsWith('view/')){if(!allowed(user.role,op.slice(5)))fail(403,'Esta visão é exclusiva do gestor.');return json(res,{ok:true})}

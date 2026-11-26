@@ -38,6 +38,10 @@ try{
  assert.equal((await local('/portal-api/register',{...d,role:'Gestor'})).status,403);
  let r=await local('/portal-api/register',d);assert.equal(r.status,200);let c=r.headers.get('set-cookie').split(';')[0];
  assert.equal((await local('/portal-api/view/gestor',null,c)).status,403);
+ assert.equal((await local('/portal-api/boards/analista')).status,401);
+ assert.equal((await local('/portal-api/boards/gestor',null,c)).status,403);
+ assert.equal((await local('/portal-api/boards/analista?range=bad',null,c)).status,400);
+ assert.equal((await local('/portal-api/boards/analista',null,c)).status,503);
  assert.equal((await local('/portal-api/view/analista',null,c)).status,200);
  assert.equal((await local('/api/dashboards/uid/eletrometry-gestor',null,c)).status,403);
  execFileSync(process.execPath,['server.mjs','--role',d.email,'Gestor'],{env:opts});

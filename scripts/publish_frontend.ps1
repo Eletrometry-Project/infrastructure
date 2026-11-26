@@ -17,6 +17,7 @@ function Publish-Frontend([string]$ProjectRoot) {
         if ($ip -notmatch '^\d{1,3}(\.\d{1,3}){3}$') { throw 'IP ausente ou invalido no state.' }
     }
     if ($lab.grafana_url -notmatch '^https?://[A-Za-z0-9.-]+(:[0-9]+)?$') { throw 'URL canonica do Grafana invalida no state.' }
+    if ($lab.portal_reader_parameter -notmatch '^/[a-zA-Z0-9._/-]+$' -or $lab.aws_region -notmatch '^[a-z0-9-]+$') { throw 'Atualize a infraestrutura para disponibilizar o leitor de telemetria.' }
     $bundle=Join-Path $ProjectRoot 'frontend-bundle.tar.gz'
     $config=Join-Path $ProjectRoot 'frontend/configure-grafana.py'
     $stage='/tmp/eletrometry-frontend-'+[guid]::NewGuid().ToString('N')
@@ -32,7 +33,7 @@ function Publish-Frontend([string]$ProjectRoot) {
         Invoke-Remote "set -e; cloud-init status --wait; umask 077; mkdir '$stage'" 600
         Send-PortalBytes ([IO.File]::ReadAllBytes($bundle)) "$stage/bundle.tgz"
         $revision=(Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash.ToLowerInvariant()
-        Invoke-Remote "set -e; cd '$stage'; tar -xzf bundle.tgz; bash install.sh $($lab.frontend_public_ip) $($lab.grafana_private_ip) $revision $($lab.grafana_url); cd /; rm -rf '$stage'" 1200
+        Invoke-Remote "set -e; cd '$stage'; tar -xzf bundle.tgz; bash install.sh $($lab.frontend_public_ip) $($lab.grafana_private_ip) $revision $($lab.grafana_url) $($lab.portal_reader_parameter) $($lab.aws_region); cd /; rm -rf '$stage'" 1200
         $pem=Invoke-Remote 'cat /var/lib/eletrometry-frontend/tls/portal.crt' -Capture
         if ($pem.Trim() -notmatch '(?s)^-----BEGIN CERTIFICATE-----\s+[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----$') { throw 'Resposta SSM sem certificado publico valido.' }
         $crt=Join-Path $ProjectRoot 'portal-lab.cer'

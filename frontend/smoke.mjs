@@ -26,6 +26,13 @@ try{
  assert.match(frame.headers['content-type'],/text\/html/);
  assert.equal((await request('/d/eletrometry-gestor/planta')).status,403,'Bloqueio de painel gerencial');
  const result=await request('/portal-api/snapshot?range=10m');assert.equal(result.status,200,'Consulta ao RDS pelo proxy do portal');assert(Array.isArray(JSON.parse(result.text).rows));
+ if(process.env.PORTAL_DB_CONFIG){
+   const board=await request('/portal-api/boards/analista?range=10m');
+   assert.equal(board.status,200,'API de telemetria independente');
+   const payload=JSON.parse(board.text);
+   assert.equal(payload.view,'analista');assert(payload.policy);assert(Array.isArray(payload.data.priority));
+   assert.equal((await request('/portal-api/boards/gestor')).status,403);
+ }
  console.log('OK: HTTPS, sessão do portal, iframe autorizado, bloqueio por perfil e consulta Grafana/RDS.');
 }finally{
  db.exec('BEGIN');db.prepare('DELETE FROM sessions WHERE user=(SELECT id FROM users WHERE email=?)').run(email);

@@ -32,6 +32,20 @@ if ! openssl x509 -in "$tls/portal.crt" -noout -checkend 604800 -checkip "$publi
   chown root:1000 "$tls/new.key" "$tls/new.crt"; chmod 0640 "$tls/new.key" "$tls/new.crt"
   mv "$tls/new.key" "$tls/portal.key"; mv "$tls/new.crt" "$tls/portal.crt"
 fi
+dbdir=/var/lib/eletrometry-frontend/db-$revision
+install -d -m 0750 -o root -g 1000 "$dbdir"
+apt-get -o DPkg::Lock::Timeout=180 install -y python3-boto3
+umask 077
+/usr/bin/python3 - "$5" "$6" "$dbdir/reader.tmp" <<'PYTHON'
+import boto3, pathlib, sys
+value = boto3.client('ssm', region_name=sys.argv[2]).get_parameter(Name=sys.argv[1], WithDecryption=True)
+pathlib.Path(sys.argv[3]).write_text(value['Parameter']['Value'])
+PYTHON
+curl -fsSL --retry 4 https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem -o "$dbdir/rds.tmp"
+chown root:1000 "$dbdir/"*.tmp
+chmod 0640 "$dbdir/"*.tmp
+mv "$dbdir/reader.tmp" "$dbdir/reader.json"
+mv "$dbdir/rds.tmp" "$dbdir/rds.pem"
 image="eletrometry/portal:${revision:0:16}"
 docker build --tag "$image" .
 # Confira ACLs nativas antes de aceitar logins no portal.
@@ -52,6 +66,7 @@ trap rollback ERR
 docker run -d --name "$name" --restart unless-stopped --read-only --cap-drop ALL \
   --security-opt no-new-privileges --tmpfs /tmp:rw,noexec,nosuid,size=16m \
   -p 443:8443 -v "$data:/var/lib/portal" -v "$tls:/run/portal-tls:ro" \
+  -v "$dbdir:/run/portal-db:ro" -e PORTAL_DB_CONFIG=/run/portal-db/reader.json \
   -e PORTAL_ORIGIN="https://$public" -e GRAFANA_URL="http://$grafana:3000" -e GRAFANA_CANONICAL_URL="$canonical" "$image" >/dev/null
 ok=false
 for _ in $(seq 1 20); do
