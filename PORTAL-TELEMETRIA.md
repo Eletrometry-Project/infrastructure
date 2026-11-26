@@ -1,6 +1,6 @@
 # Portal de telemetria e dashboards operacionais
 
-Na EC2, a tela do analista mostra as fases e as prioridades de atendimento. A tela do gestor mostra o estado da planta, a frequência das confirmações e o tempo observado de exposição por cabine. Os gráficos React usam Recharts. O navegador pede JSON a `/portal-api/boards/{visão}` na sessão do portal. O servidor aplica o perfil do usuário e consulta o RDS por TLS com a conta leitora existente. O botão **Grafana operacional** abre a ferramenta em outra aba e preserva cabine e período. As telas operacionais do React consultam novamente após 30 segundos nos recortes de 10 minutos e uma hora. A opção **Demonstração** identifica os dados ilustrativos do protótipo.
+Na EC2, a tela do analista mostra as fases e as prioridades de atendimento. A tela do gestor mostra o estado da planta, a frequência das confirmações e o tempo observado de exposição por cabine. Os gráficos React usam Recharts. O navegador pede JSON a `/portal-api/boards/{visão}` na sessão do portal. O servidor aplica o perfil do usuário e consulta o RDS por TLS com a conta leitora existente. Quando as permissões do Grafana são verificadas na instalação, o botão **Grafana operacional** abre a ferramenta em outra aba e preserva cabine e período. As telas operacionais do React consultam novamente após 30 segundos nos recortes de 10 minutos e uma hora. A opção **Demonstração** identifica os dados ilustrativos do protótipo.
 
 | Visão | Como usar |
 |---|---|
@@ -20,8 +20,8 @@ A mesma sequência pode confirmar atenção, moderado e crítico. Cada confirma�
 
 ## Testar na AWS
 
-1. Use a pasta de infraestrutura do laboratório que contém seu state e seus tfvars. Atualize o checkout para a revisão do PR seguindo o fluxo Git do grupo. Confira as credenciais do perfil configurado no projeto.
-2. Execute `.\lab.ps1 subir`. Revise o plano apresentado pelo Terraform. O fluxo existente publica os cinco dashboards e o pacote do portal depois do apply. O perfil da EC2 do portal precisa ler e descriptografar o parâmetro SSM SecureString `/<nome-do-lab>/portal/reader`. O Terraform cria o parâmetro e a regra de rede privada da EC2 do portal ao banco.
+1. Use a pasta de infraestrutura do laboratório que contém seu state e seus tfvars. Atualize o checkout para a branch `feat/portal-dados-elt` seguindo o fluxo Git do grupo. Confira as credenciais do perfil configurado no projeto.
+2. Execute `.\lab.ps1 subir`. Revise o plano apresentado pelo Terraform. O fluxo existente publica os cinco dashboards e o pacote do portal depois do apply. O perfil da EC2 do portal precisa ler e descriptografar o parâmetro SSM SecureString `/<nome-do-lab>/portal/reader`. Na primeira instalação, a EC2 dos painéis também lê os parâmetros SSM de texto em `/<nome-do-lab>/observability/<sha256>/` com `ssm:GetParameter`. A instalação confere a integridade do pacote antes de carregar os cinco dashboards. O Terraform cria o parâmetro e a regra de rede privada da EC2 do portal ao banco.
 3. Execute `.\lab.ps1 verificar-portal`. O teste de instalação usa HTTPS, sessão de analista e o endpoint de dados real.
 4. Execute `.\lab.ps1 simular -Cenario criticidades -Duracao 120`. Abra o endereço de `portal_url`, selecione **Telemetria do laboratório**, escolha 10 minutos e atualize. Com o mesmo recorte e cabine, compare a quantidade de confirmações e o horário das amostras nos dois produtos. Janelas relativas abertas em momentos diferentes podem incluir amostras distintas.
 5. Depois que a simulação parar, a comunicação envelhece. Confirmações anteriores continuam consultáveis enquanto estiverem no intervalo. A tela de tendências precisa de histórico com vários dias para calcular projeções.

@@ -19,7 +19,7 @@ class MySQLTests(unittest.TestCase):
             event_id VARCHAR(160) PRIMARY KEY, cabine_id VARCHAR(32), tipo VARCHAR(20),
             coletado_em DATETIME(3), fase_a DECIMAL(9,2), fase_b DECIMAL(9,2),
             fase_c DECIMAL(9,2), qualidade_a VARCHAR(20),
-            qualidade_b VARCHAR(20), qualidade_c VARCHAR(20))""")
+            qualidade_b VARCHAR(20), qualidade_c VARCHAR(20), recebido_em DATETIME(3))""")
         cur.close()
         cls.start = datetime(2026, 1, 1)
         cls.source = (Path(__file__).parents[1] / "examples/temperatura.elt").read_text(encoding="utf-8")
@@ -36,7 +36,7 @@ class MySQLTests(unittest.TestCase):
 
     def insert(self, seconds, a=95, b=40, c=40, quality="ok"):
         cur = self.db.cursor()
-        cur.execute("INSERT INTO leituras VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+        cur.execute("INSERT INTO leituras (event_id,cabine_id,tipo,coletado_em,fase_a,fase_b,fase_c,qualidade_a,qualidade_b,qualidade_c) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                     (str(seconds), "cabine-002", "temperatura", self.start + timedelta(seconds=seconds),
                      a, b, c, quality, "ok", "ok"))
         self.db.commit()

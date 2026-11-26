@@ -1,10 +1,22 @@
 #!/usr/bin/python3
-import base64,json,os,subprocess
+import base64,hashlib,json,os,subprocess
 subprocess.run(["apt-get","-o","Acquire::Retries=3","update","-qq"],check=True)
-subprocess.run(["apt-get","-o","DPkg::Lock::Timeout=180","install","-y","brotli"],check=True)
+subprocess.run(["apt-get","-o","DPkg::Lock::Timeout=180","install","-y","brotli","python3-boto3"],check=True)
 from pathlib import Path
+import boto3
+from botocore.config import Config
+
+def read_bundle(client,names,digest):
+    encoded=''.join(client.get_parameter(Name=name)['Parameter']['Value'] for name in names)
+    data=base64.b64decode(encoded,validate=True)
+    if hashlib.sha256(data).hexdigest()!=digest:
+        raise ValueError('Pacote de observabilidade com checksum incorreto')
+    return data
+
+client=boto3.client('ssm',region_name='${region}',config=Config(retries={'mode':'standard','max_attempts':8}))
+bundle=read_bundle(client,${parts},'${digest}')
 root=Path('/opt/eletrometry-observability')
-for name,data in json.loads(subprocess.check_output(['brotli','-dc'],input=base64.b64decode('${files}'))).items():
+for name,data in json.loads(subprocess.check_output(['brotli','-dc'],input=bundle)).items():
     p=root/name
     p.parent.mkdir(parents=True,exist_ok=True)
     p.write_text(data)

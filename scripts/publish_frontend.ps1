@@ -23,17 +23,23 @@ function Publish-Frontend([string]$ProjectRoot) {
     $stage='/tmp/eletrometry-frontend-'+[guid]::NewGuid().ToString('N')
     $saved=$script:instanceId
     try {
-        $script:instanceId=$lab.observability_instance_id
-        Wait-Node $script:instanceId 300
-        Invoke-Remote "umask 077; mkdir '$stage'"
-        Send-PortalBytes ([IO.File]::ReadAllBytes($config)) "$stage/configure.py"
-        Invoke-Remote "set -e; python3 '$stage/configure.py' $($lab.frontend_private_ip); rm -rf '$stage'"
+        $grafanaMode='disabled'
+        try {
+            $script:instanceId=$lab.observability_instance_id
+            Wait-Node $script:instanceId 300
+            Invoke-Remote "umask 077; mkdir '$stage'"
+            Send-PortalBytes ([IO.File]::ReadAllBytes($config)) "$stage/configure.py"
+            Invoke-Remote "set -e; python3 '$stage/configure.py' $($lab.frontend_private_ip); rm -rf '$stage'"
+            $grafanaMode='enabled'
+        } catch {
+            Write-Warning 'Integração com Grafana indisponível. Publicando o portal com acesso direto à telemetria e proxy do Grafana desligado.'
+        }
         $script:instanceId=$lab.frontend_instance_id
         Wait-Node $script:instanceId 600
         Invoke-Remote "set -e; cloud-init status --wait; umask 077; mkdir '$stage'" 600
         Send-PortalBytes ([IO.File]::ReadAllBytes($bundle)) "$stage/bundle.tgz"
         $revision=(Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash.ToLowerInvariant()
-        Invoke-Remote "set -e; cd '$stage'; tar -xzf bundle.tgz; bash install.sh $($lab.frontend_public_ip) $($lab.grafana_private_ip) $revision $($lab.grafana_url) $($lab.portal_reader_parameter) $($lab.aws_region); cd /; rm -rf '$stage'" 1200
+        Invoke-Remote "set -e; cd '$stage'; tar -xzf bundle.tgz; bash install.sh $($lab.frontend_public_ip) $($lab.grafana_private_ip) $revision $($lab.grafana_url) $($lab.portal_reader_parameter) $($lab.aws_region) $grafanaMode; cd /; rm -rf '$stage'" 1200
         $pem=Invoke-Remote 'cat /var/lib/eletrometry-frontend/tls/portal.crt' -Capture
         if ($pem.Trim() -notmatch '(?s)^-----BEGIN CERTIFICATE-----\s+[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----$') { throw 'Resposta SSM sem certificado publico valido.' }
         $crt=Join-Path $ProjectRoot 'portal-lab.cer'

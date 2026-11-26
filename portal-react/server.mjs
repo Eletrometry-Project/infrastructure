@@ -29,7 +29,7 @@ const upstream=process.env.GRAFANA_URL?new URL(process.env.GRAFANA_URL):null;
 if(upstream&&(!['http:','https:'].includes(upstream.protocol)||upstream.username||upstream.password||upstream.pathname!=='/'||upstream.search||upstream.hash))throw Error('GRAFANA_URL deve ser a origem HTTP(S) do Grafana.');
 const port=Number(process.env.PORT||4173),sha=s=>createHash('sha256').update(s).digest('hex');
 const origin=process.env.PORTAL_ORIGIN ? new URL(process.env.PORTAL_ORIGIN) : null;
-if(origin && (origin.protocol!=='https:' || !isIP(origin.hostname) || origin.pathname!=='/' || origin.search || origin.hash || origin.username || origin.password || !upstream))throw Error('Configure PORTAL_ORIGIN=https://IP e GRAFANA_URL.');
+if(origin && (origin.protocol!=='https:' || !isIP(origin.hostname) || origin.pathname!=='/' || origin.search || origin.hash || origin.username || origin.password))throw Error('Configure PORTAL_ORIGIN=https://IP.');
 const canonical=process.env.GRAFANA_CANONICAL_URL?new URL(process.env.GRAFANA_CANONICAL_URL).origin:null;
 const secureCookie=origin?'; Secure':'';
 const budget=new Map();function limit(key,n){let now=Date.now(),b=budget.get(key);if(!b||b.t<now){b={t:now+60000,n:0};budget.set(key,b)}if(++b.n>n)fail(429,'Muitas tentativas. Aguarde um minuto.')}

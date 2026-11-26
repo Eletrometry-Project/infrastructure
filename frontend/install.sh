@@ -49,7 +49,12 @@ mv "$dbdir/rds.tmp" "$dbdir/rds.pem"
 image="eletrometry/portal:${revision:0:16}"
 docker build --tag "$image" .
 # Confira ACLs nativas antes de aceitar logins no portal.
-python3 verify.py "$grafana"
+grafana_url=''
+if [[ "${7:-enabled}" == enabled ]] && python3 verify.py "$grafana"; then
+  grafana_url="http://$grafana:3000"
+else
+  echo 'Proxy do Grafana desligado. O portal usa sua API de telemetria.' >&2
+fi
 name=eletrometry-portal
 old="$name-previous"
 # Recupera troca interrompida antes de iniciar outra.
@@ -67,10 +72,10 @@ docker run -d --name "$name" --restart unless-stopped --read-only --cap-drop ALL
   --security-opt no-new-privileges --tmpfs /tmp:rw,noexec,nosuid,size=16m \
   -p 443:8443 -v "$data:/var/lib/portal" -v "$tls:/run/portal-tls:ro" \
   -v "$dbdir:/run/portal-db:ro" -e PORTAL_DB_CONFIG=/run/portal-db/reader.json \
-  -e PORTAL_ORIGIN="https://$public" -e GRAFANA_URL="http://$grafana:3000" -e GRAFANA_CANONICAL_URL="$canonical" "$image" >/dev/null
+  -e PORTAL_ORIGIN="https://$public" -e GRAFANA_URL="$grafana_url" -e GRAFANA_CANONICAL_URL="$canonical" "$image" >/dev/null
 ok=false
 for _ in $(seq 1 20); do
-  if curl -fsS --noproxy '*' --connect-to "$public:443:127.0.0.1:443" --cacert "$tls/portal.crt" "https://$public/portal-api/config" | grep -q '"grafana":true'; then ok=true; break; fi
+  if curl -fsS --noproxy '*' --connect-to "$public:443:127.0.0.1:443" --cacert "$tls/portal.crt" "https://$public/portal-api/config" | grep -q '"telemetry":true'; then ok=true; break; fi
   sleep 1
 done
 if ! "$ok"; then docker logs --tail 12 "$name"; rollback; exit 1; fi

@@ -29,7 +29,7 @@ function Workspace({r,person,aws,connected,telemetry,base,connect,open}){
  <div className="toolbar"><label>Fonte<select value={live?'live':'demo'} onChange={e=>location.hash=to(view,cab.id,range,e.target.value==='live')}><option value="demo">Demonstração</option><option value="live" disabled={!telemetry}>Telemetria do laboratório</option></select></label>
  <label>Período<select value={range} onChange={e=>location.hash=to(view,cab.id,e.target.value)}>{periods.map(p=><option key={p[0]} value={p[0]}>{p[1]}</option>)}</select></label>
  <label>{fleet?'Investigar cabine':'Cabine'}<select value={fleet?'':cab.id} onChange={e=>fleet?go(e.target.value):location.hash=to(view,e.target.value)}><option value="" disabled>Selecionar</option>{cabins.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}</select></label>
- {connected||base?<a className="link" href={base+grafana} target="_blank" rel="noreferrer">Grafana operacional ↗</a>:<button onClick={()=>connect(()=>{})}>Conectar Grafana</button>}</div>
+ {connected||base?<a className="link" href={base+grafana} target="_blank" rel="noreferrer">Grafana operacional ↗</a>:!aws&&<button onClick={()=>connect(()=>{})}>Conectar Grafana</button>}</div>
  <div className="source"><i className={live?'live':''}/>{live?'Telemetria · MySQL':'Demonstração · cenário ilustrativo de três cabines'}</div>
  {live?<LiveDashboard key={view+cab.id} {...{view,cab,range,go}}/>:<Boards key={view+cab.id} v={view} {...{cab,range,go}}/>}</ConsoleShell>
 }
