@@ -60,7 +60,7 @@ function Fleet({d,manager,go}){
 }
 function Detail({d,board,history,sensor,setSensor,phase,setPhase}){
   const r=d.detail?.[0]||{},counts=d.counts?.[0]||{},props={start:board.start,end:board.end,bucket:board.bucket};
-  return <>{history?<div className="metricRow">{[['Confirmações','total'],['Críticas','criticos'],['Moderadas','moderados'],['Em atenção','atencao']].map(([label,k])=><Card key={k} title={label} value={fmt(counts[k],0)}/>)}<Card title="Exposição confirmada" value={duration(d.hours[0]?.Horas)}/></div>:
+  return <>{history?<div className="metricRow">{[['Confirmações','total'],['Críticas','criticos'],['Moderadas','moderados'],['Em atenção','atencao']].map(([label,k])=><Card key={k} title={label} value={fmt(counts[k],0)} note={k==='total'?fmt(counts.dias_observados,0)+' dias com leituras válidas':undefined}/>)}<Card title="Exposição confirmada" value={duration(d.hours[0]?.Horas)}/></div>:
     <><div className="metricRow"><Card title="Última leitura da cabine" value={stateNames[r.estado]||'Sem leitura'}/><Card title="Maior temperatura entre fases" value={measure(r.temperatura,'°C')}/><Card title="Maior corrente entre fases" value={measure(r.corrente,'A')}/><Card title="Desequilíbrio entre fases" value={measure(r.desequilibrio,'%')}/></div>
     <div className="metricRow"><Card title="Tempo acima da referência" value={measure(r.tempo_desvio,'s')}/><Card title="Margem para 90 °C" value={measure(r.margem,'°C')}/><Card title="Variação térmica" value={measure(r.taxa,'°C/min')}/></div>
     <Box title="Sensor selecionado"><div className="traceControls"><label>Grandeza <select value={sensor} onChange={e=>setSensor(e.target.value)}><option value="temperatura">Temperatura</option><option value="corrente">Corrente</option></select></label><label>Fase <select value={phase} onChange={e=>setPhase(e.target.value)}>{['A','B','C'].map((f,i)=><option key={f} value={f}>{'RST'[i]} ({f})</option>)}</select></label></div>
@@ -83,16 +83,20 @@ export function LiveDashboard({view,cab,range,go}){
   const key=[view,cab.id,range,sensor,phase,revision].join('/');
   useEffect(()=>{
     const ctrl=new AbortController();
+    let timer;
+    const realtime=['10m','1h'].includes(range)&&['analista','investigar','gestor'].includes(view);
     const query=new URLSearchParams({range,cab:cab.id,sensor,phase});
-    (async()=>{
+    async function load(){
       try{
         const res=await fetch('/portal-api/boards/'+view+'?'+query,{signal:ctrl.signal,credentials:'same-origin'});
         const body=await res.json();
         if(!res.ok)throw Error(body.error||'Falha ao ler o laboratório.');
         if(!ctrl.signal.aborted)setResult({key,board:body});
       }catch(e){if(!ctrl.signal.aborted)setResult({key,error:e.message})}
-    })();
-    return ()=>ctrl.abort();
+      if(realtime&&!ctrl.signal.aborted)timer=setTimeout(load,30000);
+    }
+    load();
+    return ()=>{clearTimeout(timer);ctrl.abort()};
   },[key]);
   const board=result?.key===key&&result.board;
   return <div className={'protoBoard board-'+view}><div className="dataLine"><span>{board?'Consultado às '+clock(board.end)+' · ELT '+board.policy:'Telemetria do laboratório'}</span><button onClick={()=>refresh(n=>n+1)}>Atualizar</button></div>

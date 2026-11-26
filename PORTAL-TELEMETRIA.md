@@ -1,6 +1,6 @@
 # Portal de telemetria e dashboards operacionais
 
-Na EC2, a tela do analista mostra as fases e as prioridades de atendimento. A tela do gestor mostra o estado da planta, a frequência das confirmações e o tempo observado de exposição por cabine. Os gráficos React usam Recharts. O navegador pede JSON a `/portal-api/boards/{visão}` na sessão do portal. O servidor aplica o perfil do usuário e consulta o RDS por TLS com a conta leitora existente. O botão **Grafana operacional** abre a ferramenta em outra aba e preserva cabine e período. A opção **Demonstração** identifica os dados ilustrativos do protótipo.
+Na EC2, a tela do analista mostra as fases e as prioridades de atendimento. A tela do gestor mostra o estado da planta, a frequência das confirmações e o tempo observado de exposição por cabine. Os gráficos React usam Recharts. O navegador pede JSON a `/portal-api/boards/{visão}` na sessão do portal. O servidor aplica o perfil do usuário e consulta o RDS por TLS com a conta leitora existente. O botão **Grafana operacional** abre a ferramenta em outra aba e preserva cabine e período. As telas operacionais do React consultam novamente após 30 segundos nos recortes de 10 minutos e uma hora. A opção **Demonstração** identifica os dados ilustrativos do protótipo.
 
 | Visão | Como usar |
 |---|---|

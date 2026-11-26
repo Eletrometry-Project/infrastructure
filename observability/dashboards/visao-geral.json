@@ -11,7 +11,7 @@
     "ingestao-lotes"
   ],
   "timezone": "browser",
-  "refresh": "",
+  "refresh": "30s",
   "time": {
     "from": "now-1h",
     "to": "now"

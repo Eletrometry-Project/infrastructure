@@ -73,6 +73,10 @@ def layout(d):
             move(6,0,7,8,9);move(36,8,7,8,9);move(8,16,7,8,9);move(9,0,16,24,4)
         else:
             titles({1:'Confirmações por regra e fase',7:'Confirmações por hora',8:'Quando cada regra foi confirmada'})
+            from build_dashboard import metric
+            panels[35]=metric(35,'Dias com medições válidas','dias_observados',(0,0,6,4),'short',0)
+            for x,id_ in enumerate([1,2,3,4]):
+                move(id_,6+x*4,0,4 if x<3 else 6,4)
             move(6,0,4,12,8);move(36,12,4,12,8);move(8,0,12,24,8);move(7,0,20,24,7)
             q=panels[8]['targets'][0]['rawSql'].replace('Confirmado,tipo Tipo','Confirmado,regra Regra,tipo Tipo')
             source(8,q)
@@ -91,6 +95,8 @@ def layout(d):
                     for mapping in prop['value']:
                         opts=mapping.get('options',{})
                         if '-1' in opts: opts['-2']={'text':'Cobertura parcial de regras','color':'gray'}
+    if uid in ('eletrometry-cabines','eletrometry-visao-geral'):
+        d['refresh']='30s'
     d['panels']=list(panels.values())
     d['description']='Regras ELT '+sql.active_policy.revision+' · confirmações independentes por regra e fase.'
     return d

@@ -14,6 +14,7 @@ class MySQLTests(unittest.TestCase):
         cls.db = mysql.connector.connect(host="127.0.0.1", user="root",
                                          password="test-only", database="elt_test")
         cur = cls.db.cursor()
+        cur.execute("SET time_zone='+00:00'")
         cur.execute("""CREATE TABLE IF NOT EXISTS leituras(
             event_id VARCHAR(160) PRIMARY KEY, cabine_id VARCHAR(32), tipo VARCHAR(20),
             coletado_em DATETIME(3), fase_a DECIMAL(9,2), fase_b DECIMAL(9,2),

@@ -274,7 +274,9 @@ def polish(d):
 def history():
     summary = sql.base(sql.CF) + """
 SELECT COUNT(*) total,COALESCE(SUM(severity=3),0) criticos,
- COALESCE(SUM(severity=2),0) moderados,COALESCE(SUM(severity=1),0) atencao
+ COALESCE(SUM(severity=2),0) moderados,COALESCE(SUM(severity=1),0) atencao,
+ (SELECT COUNT(DISTINCT DATE(coletado_em)) FROM phases WHERE valor IS NOT NULL
+ AND coletado_em >= """+sql.START+""" AND coletado_em < """+sql.END+""") dias_observados
 FROM events"""
     p = stats(panel(1,'Eventos confirmados','stat',(0,0,6,4),summary),['total'])
     p['fieldConfig']['defaults']['decimals']=0
