@@ -94,12 +94,12 @@ resource "aws_ssm_parameter" "panel_bundle" {
 }
 
 locals {
-  observability_cloud_init = templatefile("${path.module}/panel-bootstrap.tftpl", {
+  observability_cloud_init = replace(templatefile("${path.module}/panel-bootstrap.tftpl", {
     parts   = jsonencode([for key in sort(keys(aws_ssm_parameter.panel_bundle)) : aws_ssm_parameter.panel_bundle[key].name])
     region  = var.aws_region
     digest  = local.panel_bundle_sha
     runtime = base64encode(jsonencode(local.observability_runtime))
-  })
+  }), "\r\n", "\n")
 }
 resource "aws_instance" "observability" {
   ami                         = local.consumer_ami_id

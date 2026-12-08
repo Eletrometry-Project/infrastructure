@@ -1,0 +1,14 @@
+[Unit]
+Description=Eletrometry - publicar politica ELT validada
+After=network-online.target grafana-server.service
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/eletrometry-elt
+ExecStart=/usr/bin/python3 /opt/eletrometry-elt/observability/publish_policy.py
+TimeoutStartSec=30min
+UMask=0077
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/eletrometry-elt /var/lib/grafana/dashboards /var/lib/eletrometry-observability /run

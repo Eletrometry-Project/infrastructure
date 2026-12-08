@@ -29,7 +29,7 @@ locals {
       path        = item.path
       permissions = item.mode
       owner       = "root:root"
-      content     = item.content
+      content     = replace(item.content, "\r\n", "\n")
     }]
     runcmd = [["bash", "/opt/eletrometry-package/deploy/install.sh", "/opt/eletrometry-package/runtime.json"]]
   })}"

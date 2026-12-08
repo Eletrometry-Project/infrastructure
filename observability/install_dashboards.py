@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import time
 import urllib.request
+import urllib.error
 
 SOURCE=Path(__file__).resolve().parent
 DEST=Path('/var/lib/grafana/dashboards')
@@ -30,7 +31,15 @@ def api(path,payload=None):
     auth=base64.b64encode(('admin:'+config['grafana_password']).encode()).decode()
     req=urllib.request.Request('http://127.0.0.1:3000'+path,data=None if payload is None else json.dumps(payload).encode(),
                               headers={'Authorization':'Basic '+auth,'Content-Type':'application/json'})
-    with urllib.request.urlopen(req,timeout=120) as response:return json.load(response)
+    try:
+        with urllib.request.urlopen(req,timeout=120) as response:return json.load(response)
+    except urllib.error.HTTPError as exc:
+        try:
+            body=json.loads(exc.read(65536))
+            detail=body.get('results',{}).get('A',{}).get('error') or body.get('message')
+        except (ValueError, AttributeError):
+            detail=None
+        raise RuntimeError(f"Grafana HTTP {exc.code}: {str(detail or exc.reason)[:450]}") from None
 
 def check_queries(dashboards):
     end=int(time.time()*1000);start=end-300000

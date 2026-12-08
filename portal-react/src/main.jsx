@@ -52,9 +52,11 @@ function Landing({open,home}){
 async function api(path,body){const r=await fetch('/portal-api/'+path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,credentials:'same-origin'});if(!r.headers.get('content-type')?.includes('application/json'))throw Error('Serviço disponível na instalação do portal.');let d=await r.json();if(!r.ok)throw Error(d.error||'Serviço indisponível.');return d}
 function Workspace({r,person,aws,connected,telemetry,base,connect,open}){
  const view=views[r.page]?r.page:'analista',def=views[view];
- const cab=cabins.find(c=>c.id===r.params.get('cab'))||cabins[1];
+
  const range=periods.find(p=>p[0]===r.params.get('tempo'))?.[0]||(view==='tendencias'?'180d':'10m');
  const live=r.params.has('fonte')?r.params.get('fonte')==='laboratorio':aws||telemetry;
+ const options=live?Array.from({length:12},(_,i)=>{const num=String(i+1).padStart(3,'0');return {id:'cabine-'+num,label:'Cabine '+num+' · '+['Produção','Utilidades','Refrigeração','Apoio'][Math.floor(i/3)]}}):cabins;
+ const cab=options.find(c=>c.id===r.params.get('cab'))||options[1];
  const to=(v,c=cab.id,t=v==='tendencias'&&v!==view?'180d':range,l=live)=>url(v,c,t,l);
  const go=c=>{location.hash=to(def.role==='Gestor'?'historico':'investigar',c)};
  const fleet=['gestor','analista'].includes(view);
@@ -63,7 +65,7 @@ function Workspace({r,person,aws,connected,telemetry,base,connect,open}){
  <section className="consoleHeading"><div><h1>{def.title}</h1></div><CircuitMark/></section>
  <div className="toolbar"><label>Fonte<select value={live?'live':'demo'} onChange={e=>location.hash=to(view,cab.id,range,e.target.value==='live')}><option value="demo">Demonstração</option><option value="live" disabled={!telemetry}>Telemetria do laboratório</option></select></label>
  <label>Período<select value={range} onChange={e=>location.hash=to(view,cab.id,e.target.value)}>{periods.map(p=><option key={p[0]} value={p[0]}>{p[1]}</option>)}</select></label>
- <label>{fleet?'Investigar cabine':'Cabine'}<select value={fleet?'':cab.id} onChange={e=>fleet?go(e.target.value):location.hash=to(view,e.target.value)}><option value="" disabled>Selecionar</option>{cabins.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}</select></label>
+ <label>{fleet?'Investigar cabine':'Cabine'}<select value={fleet?'':cab.id} onChange={e=>fleet?go(e.target.value):location.hash=to(view,e.target.value)}><option value="" disabled>Selecionar</option>{options.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}</select></label>
  {connected||base?<a className="link" href={base+grafana} target="_blank" rel="noreferrer">Grafana operacional ↗</a>:!aws&&<button onClick={()=>connect(()=>{})}>Conectar Grafana</button>}</div>
  <div className="source"><i className={live?'live':''}/>{live?'Telemetria · MySQL':'Demonstração · cenário ilustrativo de três cabines'}</div>
  {live?<LiveDashboard key={view+cab.id} {...{view,cab,range,go}}/>:<Boards key={view+cab.id} v={view} {...{cab,range,go}}/>}</ConsoleShell>

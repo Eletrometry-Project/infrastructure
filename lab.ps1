@@ -2,6 +2,7 @@
 param(
     [ValidateSet('subir','atualizar','status','testar','simular','iniciar','parar','logs','entrar','acesso','paineis','reparar-paineis','liberar-ip','dashboards','portal','perfil-portal','verificar-portal','historico-demo')]
     [string]$Acao = 'status',
+    [ValidateRange(1,12)][int]$Cabines = 12,
     [ValidateRange(1,600)][int]$Duracao = 120,
     [ValidateSet('normal','criticidades')][string]$Cenario = 'normal',
     [string]$Email,
@@ -69,6 +70,25 @@ function Invoke-Remote([string]$Command, [int]$Timeout = 900, [switch]$Capture) 
 $publishAfterApply=($Acao -eq 'subir')
 $justApplied = $false
 if ($Acao -in @('subir','liberar-ip')) {
+    foreach ($bin in @('aws','terraform','python')) {
+        if (-not (Get-Command $bin -ErrorAction SilentlyContinue)) { throw "Instale $bin e reabra o terminal." }
+    }
+    & python -c "import sys; sys.exit(0 if sys.version_info >= (3,10) else 1)"
+    Assert-Exit 'Python 3.10+ (winget install -e --id Python.Python.3.12)'
+    if (-not $env:TF_VAR_aws_profile) {
+        $env:TF_VAR_aws_profile = if ($env:AWS_PROFILE) { $env:AWS_PROFILE } else { 'default' }
+    }
+    $account = & aws sts get-caller-identity --profile $env:TF_VAR_aws_profile --query Account --output text
+    Assert-Exit 'Credenciais do laboratorio'
+    if ($account -notmatch '^[0-9]{12}$') { throw 'Conta AWS invalida.' }
+    if ($env:TF_VAR_aws_account_id -and $env:TF_VAR_aws_account_id -ne $account) { throw 'Conta diferente de TF_VAR_aws_account_id.' }
+    $statePath = Join-Path $infra 'terraform.tfstate'
+    if (Test-Path $statePath) {
+        $previous = (Get-Content -Raw $statePath | ConvertFrom-Json).outputs.lab.value.account_id
+        if ($previous -and $previous -ne $account) { throw 'Conta diferente do state existente. Confira o perfil.' }
+    }
+    $env:TF_VAR_aws_account_id = $account
+    Write-Host "Conta AWS $account. Confira antes de aplicar."
     & terraform "-chdir=$infra" init -input=false
     Assert-Exit 'terraform init'
     if ($Acao -eq 'liberar-ip') {
@@ -88,6 +108,19 @@ if ($Acao -in @('subir','liberar-ip')) {
     $planArgs = @("-chdir=$infra", 'plan', '-out=integrado.tfplan', '-input=false')
     & terraform @planArgs
     Assert-Exit 'terraform plan'
+    Push-Location $PSScriptRoot
+    try {
+        $reader = & python scripts/check_reader.py
+        Assert-Exit 'Verificacao de conflito SSM'
+        if ($reader) {
+            $choice = Read-Host "Ja existe $reader. Somente se for deste Lab e sem outro state ativo, digite importar para adotar e revisar o novo plano"
+            if ($choice -cne 'importar') { Write-Host 'Nada aplicado.'; return }
+            & terraform "-chdir=$infra" import -input=false aws_ssm_parameter.portal_reader $reader
+            Assert-Exit 'Importacao do leitor SSM'
+            & terraform @planArgs
+            Assert-Exit 'Novo plano apos importar'
+        }
+    } finally { Pop-Location }
     $confirm=Read-Host 'Revise o plano. Digite yes para aplicar'
     if ($confirm -cne 'yes') { Write-Host 'Plano nao aplicado.'; return }
     & terraform "-chdir=$infra" apply integrado.tfplan
@@ -136,11 +169,17 @@ function Invoke-PanelStatus {
     } finally { $script:instanceId=$saved }
 }
 if ($publishAfterApply) {
+    Wait-Node $script:instanceId 600
+    Invoke-Remote 'cloud-init status --wait >/dev/null || true; test -f /opt/eletrometry/lab_remote.py && systemctl is-active --quiet eletrometry-consumer || { echo "Falha no bootstrap do consumidor. Verifique cloud-init antes do Grafana."; exit 1; }' 1500
     $script:instanceId=$lab.observability_instance_id
     Wait-Node $script:instanceId 600
     Invoke-Remote 'set -e; for i in $(seq 1 240); do if test -f /etc/eletrometry-observability/runtime.json && curl -fsS http://127.0.0.1:3000/api/health >/dev/null; then exit 0; fi; sleep 5; done; echo Grafana indisponivel; exit 1' 1250
-    & (Join-Path $PSScriptRoot 'lab.ps1') -Acao dashboards
+    $installed = Invoke-Remote 'if systemctl is-enabled --quiet eletrometry-elt.timer 2>/dev/null; then echo yes; else echo no; fi' -Capture
+    if ($installed.Trim() -ne 'yes') { & (Join-Path $PSScriptRoot 'lab.ps1') -Acao dashboards }
+    & python (Join-Path $PSScriptRoot 'integrar.py')
+    Assert-Exit 'Integracao ELT com Grafana'
     & (Join-Path $PSScriptRoot 'lab.ps1') -Acao portal
+    & (Join-Path $PSScriptRoot 'lab.ps1') -Acao verificar-portal
     return
 }
 if ($Acao -notin @('acesso','paineis','reparar-paineis','dashboards','portal','perfil-portal','verificar-portal')) {
@@ -215,6 +254,9 @@ PYCODE
         }
         # So executa apos as tres transferencias passarem pela verificacao de integridade.
         Invoke-Remote "set -e; /opt/eletrometry-observability/venv/bin/python $remote/install_dashboards.py --validate; cp $remote/dashboards/*.json /opt/eletrometry-observability/dashboards/; rm -rf $remote" 900
+        if (-not $publishAfterApply) {
+            Invoke-Remote 'if systemctl is-enabled --quiet eletrometry-elt.timer 2>/dev/null; then /usr/bin/python3 /opt/eletrometry-elt/observability/publish_policy.py --force; fi' 1800
+        }
         Write-Host "Abra: $($lab.grafana_url)/d/eletrometry-visao-geral?theme=dark"
     }
     'reparar-paineis' {
@@ -257,8 +299,11 @@ PYCODE
         $encoded = [Convert]::ToBase64String($bytes)
         Invoke-Remote "set -eu; printf '%s' '$encoded' | base64 --decode | /opt/eletrometry/venv/bin/python -" 600
     }
-    'simular' { Invoke-Remote "$python simular --duration $Duracao --scenario $Cenario" ($Duracao + 240) }
-    'iniciar' { Invoke-Remote 'systemctl enable --now eletrometry-consumer eletrometry-simulator; systemctl is-active eletrometry-consumer eletrometry-simulator' }
+    'simular' { Invoke-Remote "$python simular --duration $Duracao --scenario $Cenario --cabines $Cabines" ($Duracao + 240) }
+    'iniciar' {
+        $count = if ($PSBoundParameters.ContainsKey('Cabines')) { $Cabines } else { 3 }
+        Invoke-Remote "set -e; echo $count > /run/eletrometry-live-count; systemctl enable --now eletrometry-consumer; systemctl enable eletrometry-simulator; systemctl restart eletrometry-simulator; systemctl is-active eletrometry-consumer eletrometry-simulator"
+    }
     'parar' { Invoke-Remote 'systemctl disable --now eletrometry-simulator; echo Simulador parado. Consumidor continua esvaziando a fila.' }
     'logs' { Invoke-Remote 'journalctl -u eletrometry-consumer -u eletrometry-simulator -n 80 --no-pager -o short-iso; cloud-init status' }
     'entrar' {

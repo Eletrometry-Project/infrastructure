@@ -1,5 +1,6 @@
 """Adapta as consultas ELT validadas ao intervalo de cada interface."""
 import hashlib
+import re
 import json
 import sys
 from functools import lru_cache
@@ -12,6 +13,17 @@ from transpiler.compiler import compile_source
 source = (ROOT / 'transpiler/operacao.elt').read_text(encoding='utf-8')
 cabins = json.loads((ROOT / 'transpiler/cabines.json').read_text())
 policy = compile_source(source, cabins)
+# Lambda validates the three source profiles. Replicate only the common profile
+# for additional monitored assets, never changing the uploaded source.
+inventory = json.loads(Path(__file__).with_name('analysis_rules.json').read_text(encoding='utf8'))
+template = [r for r in policy['ast'] if r['cabin']=='cabine-001']
+for cabin in inventory['cabines']:
+    if cabin not in cabins:
+        if not re.fullmatch(r'cabine-[0-9]{3}',cabin):
+            raise ValueError('Identificador de cabine invalido')
+        for rule in template:
+            policy['ast'].append(dict(rule,cabin=cabin,name=rule['name'].replace('001',cabin[-3:])+' ['+cabin+']'))
+cabins = list(inventory['cabines'])
 revision = hashlib.sha256(source.encode()).hexdigest()[:12]
 levels = {'ATENCAO': 1, 'MODERADO': 2, 'CRITICO': 3}
 
@@ -102,3 +114,14 @@ def event_ctes(start, end, scope):
  SUM(CASE WHEN severity=3 THEN GREATEST(0,last_ts-GREATEST(first_ts,COALESCE(previous_critical_end,first_ts))) ELSE 0 END) critical_seconds
  FROM episode_members GROUP BY cabine_id,tipo,fase,episode_id
 )"""
+
+
+def limits(cabin, metric):
+    found = {r['severity']:float(r['threshold']) for r in policy['ast']
+             if r['metric']==metric and r['cabin']==cabin and r['phase']=='QUALQUER'}
+    return [found[level] for level in levels]
+
+
+def critical_sql(metric, column):
+    cases = ' '.join(f"WHEN '{c}' THEN {limits(c,metric)[2]}" for c in cabins)
+    return f"(CASE {column} {cases} END)"

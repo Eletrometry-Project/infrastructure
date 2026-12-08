@@ -1,0 +1,8 @@
+[Unit]
+Description=Eletrometry - verificar nova politica ELT
+[Timer]
+OnBootSec=30s
+OnUnitInactiveSec=30s
+Unit=eletrometry-elt.service
+[Install]
+WantedBy=timers.target

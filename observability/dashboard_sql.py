@@ -31,7 +31,7 @@ limits AS (
  CASE WHEN tipo='temperatura' THEN {R['ideal_temperature_c']} ELSE ({capacity()})*{ideal} END ideal,
  CASE WHEN tipo='temperatura' THEN {ta} ELSE ({capacity()})*{ideal*a} END lim1,
  CASE WHEN tipo='temperatura' THEN {tm} ELSE ({capacity()})*{ideal*m} END lim2,
- CASE WHEN tipo='temperatura' THEN {tc} ELSE ({capacity()})*{ideal*c} END lim3
+ CASE WHEN tipo='temperatura' THEN {active_policy.critical_sql('TEMPERATURA','cabine_id')} ELSE {active_policy.critical_sql('CORRENTE','cabine_id')} END lim3
  FROM phases
 ),
 levels AS (
@@ -149,7 +149,7 @@ stuck AS (
 SELECT n.*,d.*,l.*,CASE WHEN ${{sensor:sqlstring}}='temperatura' THEN 120 ELSE {R['default_max_current_a']} END sensor_max,
  CASE WHEN ${{sensor:sqlstring}}='temperatura' THEN 'celsius' ELSE 'amp' END sensor_unit,p.duracao_pico,FROM_UNIXTIME(p.pico_ts) pico_hora,
  n.valor_metrica-n.ideal_metrica desvio_atual,
- {R['temperature_thresholds_c'][2]}-n.temperatura margem,
+ {active_policy.critical_sql('TEMPERATURA', '${cabine:sqlstring}')}-n.temperatura margem,
  CASE WHEN n.temperatura IS NULL THEN NULL ELSE t.taxa END taxa,
  CASE WHEN t.taxa>0.05 THEN 'Alta' WHEN t.taxa< -0.05 THEN 'Queda' WHEN t.taxa IS NOT NULL THEN 'Estável' END tendencia,
  100*GREATEST(ABS(n.corrente_a-n.media_fases),ABS(n.corrente_b-n.media_fases),ABS(n.corrente_c-n.media_fases))/NULLIF(n.media_fases,0) desequilibrio,

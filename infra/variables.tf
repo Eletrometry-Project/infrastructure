@@ -179,7 +179,7 @@ variable "db_auto_minor_version_upgrade" {
 variable "aws_profile" {
   description = "Perfil AWS CLI local; null usa credenciais do ambiente."
   type        = string
-  default     = "eletrometry-lab"
+  default     = "default"
 }
 
 

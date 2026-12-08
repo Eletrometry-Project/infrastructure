@@ -31,3 +31,8 @@ infra/modules/transpiler/elt-lambda-test.zip
 elt-lambda.zip
 gerado/
 gerado-erro/
+
+# Atualizacoes e diagnosticos locais
+/Eletrometry-*.zip
+/eletrometry.py
+/recuperar.py

@@ -1,3 +1,5 @@
+**[Publicação ELT no Grafana e demonstração de 87 °C](GUIA-ELT-GRAFANA.md)** — use `python integrar.py --demo` no laboratório existente.
+
 **Após o reset do AWS Learner Lab**, siga [o roteiro de reconstrução](COMECE-AQUI-LEARNER-LAB.md). O ZIP contém todo o projeto.
 
 **Transpilador ELT na AWS:** o mesmo Terraform agora empacota e provisiona S3 + Lambda. Veja o [manual de implantação, testes e GitHub Actions](transpiler/AWS.md). O workflow de testes não exige secrets AWS; o apply usa as credenciais e o state do seu ambiente.

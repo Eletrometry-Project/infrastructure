@@ -60,6 +60,9 @@ class IntegratedTests(unittest.TestCase):
         dashboard=json.loads((ROOT/'observability/dashboards/eletrometry.json').read_text())
         self.assertEqual(dashboard['uid'],'eletrometry-cabines')
         for panel in dashboard['panels']:
+            if panel['type']=='text':
+                self.assertIn('ELT',panel['title'])
+                continue
             target=panel.get('targets',[{}])[0]
             if 'rawSql' in target:
                 self.assertIn('${cabine:sqlstring}',target['rawSql'])

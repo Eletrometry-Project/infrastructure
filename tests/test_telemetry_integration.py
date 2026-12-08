@@ -45,6 +45,25 @@ class TelemetryIntegrationTests(unittest.TestCase):
             self.assertEqual(counts, Counter({(f'cabine-{i:03d}', kind): count
                              for i in range(1, 4) for kind, count in [('corrente', 120), ('temperatura', 4)]}))
 
+    def test_12_cabins_240_seconds(self):
+        with tempfile.TemporaryDirectory() as directory:
+            command=[sys.executable,str(ROOT/'telemetry/simulador_eletrometry.py'),'simular',
+                     '--config',str(ROOT/'telemetry/config_industrial.json'),'--cabines','12',
+                     '--temperatura-intervalo','1','--duracao','240','--modo','acelerado',
+                     '--inicio','2026-12-08T17:00:00Z','--saida',directory]
+            subprocess.run(command,check=True,capture_output=True)
+            folder=next(Path(directory).glob('*/manifesto.json')).parent
+            events=remote.expected_events(folder)
+            self.assertEqual(len(events),5760)
+            self.assertEqual(Counter(events.values()),Counter({
+                (f'cabine-{n:03}',kind):240 for n in range(1,13) for kind in ['corrente','temperatura']}))
+            import gzip
+            for path in folder.glob('telemetria/**/*.jsonl.gz'):
+                with gzip.open(path,'rt') as stream:
+                    for line in stream:
+                        row=consumer.row_from_body(line)
+                        self.assertEqual(events[row[0]],(row[2],row[3]))
+
     def test_one_second_temperature(self):
         with tempfile.TemporaryDirectory() as directory:
             subprocess.run([sys.executable,str(ROOT/'telemetry/simulador_eletrometry.py'),'simular','--cabines','3','--duracao','15','--modo','acelerado','--temperatura-intervalo','1','--saida',directory],check=True,capture_output=True)

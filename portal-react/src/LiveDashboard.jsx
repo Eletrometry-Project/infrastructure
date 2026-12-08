@@ -40,7 +40,7 @@ function CabinList({rows,go,manager=false}){
     <span className="cabinTitle"><strong>{r.Cabine.replace('cabine-','Cabine ')}</strong><span className={'statePill '+statusClass(r.Situacao)}>{r.Situacao}</span></span>
     {r.Situacao==='Sem dados recentes'&&<small>Últimos valores recebidos</small>}
     {manager?<span className="plantReading">{measure(r.Corrente,'A')} · {measure(r.Temperatura,'°C')}</span>:['A','B','C'].map((f,i)=><span key={f} className="phaseReading"><b>Fase {'RST'[i]}</b><span>{measure(r['corrente_'+f],'A')}</span><span>{measure(r['temperatura_'+f],'°C')}</span></span>)}
-    <small>{r.Proximo_passo} ↗</small>
+    <small>{r.Setor} · {r.Proximo_passo} ↗</small>
   </button>)}</div></Box>
 }
 function Events({rows,go,episodes=false}){
@@ -111,7 +111,7 @@ export function Trends({d,board}){
     <Card title="Utilização média da corrente" value={amps.Atual!=null&&board.capacity?measure(100*amps.Atual/board.capacity,'%'):'Sem leitura'} note={measure(amps.Atual,'A')+' de '+measure(board.capacity,'A')+' · '+change(amps.Variacao_percentual)}/>
     <Card title="Temperatura média da cabine" value={measure(temp.Atual,'°C')} note={gap==null?'Sem comparação com a planta':measure(Math.abs(gap),'°C')+(gap>=0?' acima':' abaixo')+' da planta ('+measure(plant,'°C')+') · '+change(temp.Variacao_percentual)}/>
     <Card title="Exposição confirmada" value={duration(hours)} note={prior==null?'Período anterior sem medição':'Anterior: '+duration(prior)+(prior>0&&hours!=null?' · '+change(100*(hours-prior)/prior):'')}/>
-    <Card title="Disponibilidade operacional" value={d.availability[0]?.Estado||'Sem registro'} note="Depende do registro de operação e paradas."/></div>
+    <Card title="Disponibilidade simulada" value={d.availability[0]?.Estado||'Sem registro'} note="Cenário de demonstração com paradas programadas."/></div>
     <div className="protoColumns"><Box title="Principal fator de risco observado"><strong>{leaders.length?leaders.map(r=>kindName(r.Tipo)).join(' e '):'Sem confirmações'}</strong><p>{leaders.length?fmt(leaders[0].Confirmacoes,0)+' episódios por tipo líder no período':'Nenhuma regra confirmada neste recorte.'}</p></Box>
     <Box title="Base da projeção"><strong>{name} · {observed} dias observados</strong><p>{eligible} meses com pelo menos 20 dias de leitura. A referência usa a média desses meses e exige pelo menos três. Meses nas extremidades do intervalo podem estar incompletos.</p></Box></div>
     <div className="protoColumns"><Trace title="Alertas por mês · observado e referência" unit="" rows={series(d.alerts)} {...props}/><Trace title="Corrente média mensal · observado e referência" unit="A" rows={series(d.current)} {...props}/></div>

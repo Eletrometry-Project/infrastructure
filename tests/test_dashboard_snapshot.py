@@ -30,11 +30,23 @@ class SnapshotTests(unittest.TestCase):
         sql = dashboard.current_cte().replace(dashboard.s.START, '0').replace(dashboard.s.END, '100')
         return self.db.execute(sql+'SELECT cabine_id,estado FROM current_state ORDER BY cabine_id').fetchall()
 
+    def test_full_priority_queries_with_sectors(self):
+        for board,pid in [('visao-geral',5),('gestor',8)]:
+            data=json.loads((ROOT/'observability/dashboards'/(board+'.json')).read_text(encoding='utf8'))
+            sql=next(p for p in data['panels'] if p['id']==pid)['targets'][0]['rawSql']
+            sql=sql.replace(dashboard.s.START,'0').replace(dashboard.s.END,'100')
+            cur=self.db.execute(sql)
+            idx=[col[0] for col in cur.description].index('Setor')
+            sectors=[row[idx] for row in cur]
+            self.assertEqual(len(sectors),12)
+            for label in ('Produção','Utilidades','Refrigeração','Apoio'):
+                self.assertEqual(sectors.count(label),3)
+
     def test_normal_critical_and_missing_inventory(self):
         for kind, normal, critical in [('corrente',240,590),('temperatura',45,95)]:
             self.add('cabine-001',kind,99,normal)
             self.add('cabine-002',kind,99,critical)
-        self.assertEqual(self.states(), [('cabine-001',0),('cabine-002',3),('cabine-003',-1)])
+        self.assertEqual(self.states(), [('cabine-001',0),('cabine-002',3)]+[(f'cabine-{i:03}',-1) for i in range(3,13)])
 
     def test_old_or_invalid_is_not_normal(self):
         for kind in ['corrente','temperatura']:
