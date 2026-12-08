@@ -22,9 +22,7 @@ def bars(pid,title,query,pos,unit='short'):
 def risk(scope='1=1'):
  # Merge sorted risk intervals once, rather than testing every pair of intervals.
  return s.base(scope)+f""", risk_intervals AS (
- SELECT DISTINCT cabine_id,GREATEST(ts,UNIX_TIMESTAMP({s.START})) a,
- LEAST(next_ts,UNIX_TIMESTAMP({s.END})) z
- FROM flags WHERE severity>0 AND dt>0
+ SELECT DISTINCT cabine_id,first_ts a,last_ts z FROM events WHERE last_ts>first_ts
  ), previous_end AS (
  SELECT *,MAX(z) OVER(PARTITION BY cabine_id ORDER BY a,z
  ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) prev_end FROM risk_intervals
@@ -37,11 +35,28 @@ def risk(scope='1=1'):
  """
 
 
+def operations(cabin=False, inventory=False):
+ # Demo fixtures are separate from telemetry-based health and never used for real uptime.
+ scope=' AND '+s.CF if cabin else ''
+ sql=f"""WITH demo_days AS (
+ SELECT DISTINCT cabine_id,DATE(coletado_em) dia FROM leituras
+ WHERE run_id='demo-historico-v1' AND coletado_em BETWEEN {s.START} AND {s.END}{scope}
+ ), shifts AS (
+ SELECT cabine_id,dia,CASE WHEN MOD(TO_DAYS(dia)+CAST(RIGHT(cabine_id,3) AS UNSIGNED),7)=0
+ THEN 60 ELSE 0 END parada_min FROM demo_days
+ ) """
+ if inventory:
+  return sql+"""SELECT CASE WHEN COUNT(*)=0 THEN 'Sem cadastro operacional'
+  ELSE CONCAT(COUNT(DISTINCT cabine_id),' ativas / 0 desativadas') END Estado FROM shifts"""
+ return sql+"""SELECT CASE WHEN COUNT(*)=0 THEN 'Sem registro operacional'
+ ELSE CONCAT(ROUND(100*(1-SUM(parada_min)/(COUNT(*)*1440)),2),' %') END Estado FROM shifts"""
+
+
 def manager():
  base=s.base()
  panels=[rawstat(1,'Eventos críticos',base+'SELECT COUNT(*) valor FROM events WHERE severity=3',(0,0,6,4)),
  rawstat(2,'Estado observado da planta',base+'''SELECT CASE WHEN COUNT(valor)<18 OR MAX(UNIX_TIMESTAMP('''+s.END+''')-ts)>60 THEN 'Dados incompletos' WHEN MAX(severity)=3 THEN 'Crítico' WHEN MAX(severity)=2 THEN 'Moderado' WHEN MAX(severity)=1 THEN 'Atenção' ELSE 'Normal' END Estado FROM latest''',(6,0,6,4),'none'),
- rawstat(3,'Exposição · horas-cabine',risk()+'SELECT SUM(seconds)/3600 valor FROM exposure',(12,0,6,4),'suffix:h-cabine'),
+ rawstat(3,'Exposição · horas-cabine',risk()+'SELECT CASE WHEN EXISTS(SELECT 1 FROM phases WHERE valor IS NOT NULL AND coletado_em>='+s.START+') THEN COALESCE(SUM(seconds),0)/3600 END valor FROM exposure',(12,0,6,4),'suffix:h-cabine'),
  rawstat(4,'Cabines cadastradas',f'SELECT {len(b.R["cabines"])} valor',(18,0,6,4))]
  panels[2]['description']='União temporal entre fases e tipos em alerta, por cabine; soma entre cabines. Não equivale à duração de risco da planta nem a indisponibilidade.'
  panels.append(bars(5,'Eventos por tipo e severidade',base+"SELECT tipo Tipo,SUM(severity=1) Atencao,SUM(severity=2) Moderado,SUM(severity=3) Critico FROM events GROUP BY tipo",(0,4,8,9)))
@@ -55,8 +70,8 @@ def manager():
  for f in ['Estado']:
   b.override(panels[-1],f,mappings=[{'type':'value','options':{k:{'text':k,'color':v} for k,v in [('Normal','green'),('Atenção','yellow'),('Moderado','orange'),('Crítico','red'),('Sem dados recentes','gray')]}}],**{'custom.cellOptions':{'type':'color-background'}})
  b.override(panels[-1],'Cabine',links=[{'title':'Histórico','url':'/d/eletrometry-historico?var-cabine=${__value.raw}&${__url_time_range}'}])
- panels.append(rawstat(9,'Ativas / desativadas · cadastro pendente',"SELECT 'Sem registro operacional' Estado",(0,22,12,4),'none'))
- panels.append(rawstat(10,'Disponibilidade operacional',"SELECT 'Sem registro de operação' Estado",(12,22,12,4),'none'))
+ panels.append(rawstat(9,'Cadastro simulado · ativas / desativadas',operations(inventory=True),(0,22,12,4),'none'))
+ panels.append(rawstat(10,'Disponibilidade simulada · planta',operations(),(12,22,12,4),'none'))
  return b.base('eletrometry-gestor','Eletrometry • Gestor — visão da planta',panels)
 
 
@@ -69,8 +84,8 @@ def monthly():
  SUM(severity=1) a,SUM(severity=2) m,SUM(severity=3) c FROM events
  WHERE confirmed_ts>=UNIX_TIMESTAMP('''+s.START+''') GROUP BY 1), history AS (
  SELECT x.*,COALESCE(n,0) n,COALESCE(a,0) a,COALESCE(m,0) m,COALESCE(c,0) c FROM months x LEFT JOIN counts y USING(mes)),
- model AS (SELECT CASE WHEN COUNT(*)>=3 AND MIN(dias)>=20 THEN 1 ELSE 0 END pronto,
- AVG(n) n,AVG(a) a,AVG(m) m,AVG(c) c,AVG(corrente) corrente,MAX(mes) ultimo FROM history),
+ model AS (SELECT CASE WHEN SUM(dias>=20)>=3 THEN 1 ELSE 0 END pronto,
+ AVG(CASE WHEN dias>=20 THEN n END) n,AVG(CASE WHEN dias>=20 THEN a END) a,AVG(CASE WHEN dias>=20 THEN m END) m,AVG(CASE WHEN dias>=20 THEN c END) c,AVG(CASE WHEN dias>=20 THEN corrente END) corrente,MAX(mes) ultimo FROM history),
  horizons AS (SELECT 1 h UNION ALL SELECT 2 UNION ALL SELECT 3)
  '''
 
@@ -84,8 +99,8 @@ def trend():
  100*(AVG(CASE WHEN coletado_em>={s.START} THEN (fase_a+fase_b+fase_c)/3 END)-AVG(CASE WHEN coletado_em<{s.START} THEN (fase_a+fase_b+fase_c)/3 END))/NULLIF(AVG(CASE WHEN coletado_em<{s.START} THEN (fase_a+fase_b+fase_c)/3 END),0) Variacao_percentual
  FROM leituras WHERE {s.CF} AND tipo='{kind}' AND qualidade_a='ok' AND qualidade_b='ok' AND qualidade_c='ok' AND coletado_em BETWEEN DATE_SUB({s.START},INTERVAL TIMESTAMPDIFF(SECOND,{s.START},{s.END}) SECOND) AND {s.END}'''
   p=rawstat(pid,title,query,(x,0,6,5),unit);p['options']['textMode']='value_and_name';b.override(p,'Variacao_percentual',unit='percent');panels.append(p)
- panels.append(rawstat(3,'Exposição ao risco · período',risk(s.CF)+'SELECT SUM(seconds)/3600 Horas FROM exposure',(12,0,6,5),'h'))
- panels.append(rawstat(4,'Disponibilidade operacional',"SELECT 'Sem registro operacional' Estado",(18,0,6,5),'none'))
+ panels.append(rawstat(3,'Exposição ao risco · período',risk(s.CF)+'SELECT CASE WHEN EXISTS(SELECT 1 FROM phases WHERE valor IS NOT NULL AND coletado_em>='+s.START+') THEN COALESCE(SUM(seconds),0)/3600 END Horas FROM exposure',(12,0,6,5),'h'))
+ panels.append(rawstat(4,'Disponibilidade simulada · cabine',operations(cabin=True),(18,0,6,5),'none'))
  panels.append(rawstat(5,'Principal risco · frequência histórica',q+"SELECT tipo Tipo FROM events GROUP BY tipo ORDER BY COUNT(*) DESC LIMIT 1",(0,5,8,4),'none'))
  panels.append(rawstat(6,'Temperatura média da planta',f"SELECT AVG((fase_a+fase_b+fase_c)/3) valor FROM leituras WHERE tipo='temperatura' AND qualidade_a='ok' AND qualidade_b='ok' AND qualidade_c='ok' AND coletado_em BETWEEN {s.START} AND {s.END}",(8,5,8,4),'celsius'))
  panels.append(rawstat(7,'Modelo de referência · cobertura',monthly()+"SELECT CASE WHEN pronto=1 THEN 'Baseline disponível' ELSE 'Histórico insuficiente' END Estado FROM model",(16,5,8,4),'none'))
@@ -98,7 +113,12 @@ def trend():
  panels.append(table(11,'Probabilidade de evento · próximos 90 dias',q+''', coverage AS (SELECT COUNT(DISTINCT DATE(coletado_em)) dias FROM raw WHERE coletado_em>='''+s.START+'''), types AS (SELECT 'temperatura' tipo UNION ALL SELECT 'corrente')
  SELECT t.tipo Tipo,CASE WHEN dias>=60 THEN 100*(1-EXP(-90.0*COUNT(e.tipo)/NULLIF(dias,0))) END Probabilidade_percentual
  FROM types t CROSS JOIN coverage LEFT JOIN events e ON e.tipo=t.tipo GROUP BY t.tipo,dias
- UNION ALL SELECT 'desequilibrio — sem eventos persistidos',NULL''',(12,27,12,9)))
+ UNION ALL SELECT 'desequilíbrio (dias com ≥20%)',
+ CASE WHEN COUNT(*)>=60 THEN 100*(1-EXP(-90.0*SUM(hit)/COUNT(*))) END
+ FROM (SELECT DATE(coletado_em) dia, MAX(CASE WHEN GREATEST(ABS(3*fase_a-total),ABS(3*fase_b-total),ABS(3*fase_c-total)) >= 0.2*total THEN 1 ELSE 0 END) hit
+ FROM (SELECT *,fase_a+fase_b+fase_c total FROM raw WHERE tipo='corrente' AND coletado_em>='''+s.START+'''
+ AND qualidade_a='ok' AND qualidade_b='ok' AND qualidade_c='ok') amps WHERE total>0 GROUP BY DATE(coletado_em)) daily
+''',(12,27,12,9)))
  d=b.base('eletrometry-tendencias','Eletrometry • Gestor — tendências',panels,[b.variables()[0]])
  d['time']={'from':'now-90d','to':'now'}
  for p in panels:p['description']='Projeção demonstrativa por média mensal constante, não modelo treinado. Requer 3 meses com ≥20 dias observados por mês. Probabilidade: hipótese Poisson, ≥60 dias observados. Consulte GUIA-DASHBOARDS.md; não representa probabilidade de falha física.'
@@ -118,15 +138,12 @@ def current_cte():
   " AND tipo="+s.quote(kind)+" AND coletado_em BETWEEN "+s.START+" AND "+s.END+
   " ORDER BY coletado_em DESC,event_id DESC LIMIT 1) r"+str(i)
   for i,(cab,kind) in enumerate((cab,kind) for cab in b.R['cabines'] for kind in ['corrente','temperatura']))
- phases=' UNION ALL '.join("SELECT cabine_id,tipo,coletado_em,CASE WHEN qualidade_"+p+"='ok' THEN fase_"+p+" END valor FROM raw" for p in 'abc')
- limits=[]
- for severity in [3,2,1]:
-  idx=severity-1
-  limits.append("WHEN valor >= CASE WHEN tipo='temperatura' THEN "+str(b.R['temperature_thresholds_c'][idx])+" ELSE ("+s.capacity()+")*"+str(b.R['ideal_current_fraction']*b.R['current_alert_multipliers'][idx])+" END THEN "+str(severity))
- return "WITH raw AS ("+raw+"), phases AS ("+phases+"), latest AS (SELECT *,UNIX_TIMESTAMP(coletado_em) ts,CASE WHEN valor IS NULL THEN NULL "+' '.join(limits)+" ELSE 0 END severity FROM phases), inventory AS ("+inventory+"""), current_state AS (
- SELECT i.cabine_id,CASE WHEN COUNT(l.valor)<6 OR MAX(UNIX_TIMESTAMP("""+s.END+""")-l.ts)>60 THEN -1 ELSE MAX(l.severity) END estado,
+ phases=' UNION ALL '.join("SELECT cabine_id,tipo,'"+p.upper()+"' fase,coletado_em,CASE WHEN qualidade_"+p+"='ok' THEN fase_"+p+" END valor FROM raw" for p in 'abc')
+ phase_values=", ".join(f"MAX(CASE WHEN tipo='{k}' AND fase='{f}' THEN valor END) {k}_{f}" for k in ['corrente','temperatura'] for f in 'ABC')
+ return "WITH raw AS ("+raw+"), phases AS ("+phases+"), latest AS (SELECT *,UNIX_TIMESTAMP(coletado_em) ts,"+s.active_policy.instant_level()+" severity FROM phases), inventory AS ("+inventory+"""), current_state AS (
+ SELECT i.cabine_id,CASE WHEN COUNT(l.valor)<6 OR MAX(UNIX_TIMESTAMP("""+s.END+""")-l.ts)>60 THEN -1 WHEN MAX(l.severity)<=0 AND MIN(l.severity)=-2 THEN -2 ELSE MAX(l.severity) END estado,
  MAX(CASE WHEN tipo='corrente' THEN valor END) corrente,
- MAX(CASE WHEN tipo='temperatura' THEN valor END) temperatura
+ MAX(CASE WHEN tipo='temperatura' THEN valor END) temperatura, """+phase_values+"""
  FROM inventory i LEFT JOIN latest l ON l.cabine_id=i.cabine_id GROUP BY i.cabine_id)
  """
 
@@ -142,10 +159,11 @@ def simple_overview():
   p=rawstat(pid,title,(s.overview() if pid==4 else q+query),(x,3,6,4));p['fieldConfig']['defaults'].update(decimals=0,color={'mode':'fixed','fixedColor':color});p['options']['colorMode']='value';panels.append(p)
   if pid==4: p['transformations']=[{'id':'filterFieldsByName','options':{'include':{'names':['alertas_criticos']}}}]
  query=q+"""SELECT cabine_id Cabine,
- CASE estado WHEN -1 THEN 'Sem dados recentes' WHEN 0 THEN 'Normal' WHEN 1 THEN 'Atenção' WHEN 2 THEN 'Moderado' ELSE 'Crítico' END Situacao,
- CASE WHEN estado=-1 THEN 'Verificar comunicação dos sensores' WHEN estado=0 THEN 'Acompanhar normalmente' WHEN estado=1 THEN 'Investigar o aumento das leituras' ELSE 'Priorizar avaliação técnica' END Proximo_passo,
- temperatura Temperatura,corrente Corrente FROM current_state
- ORDER BY CASE WHEN estado=-1 THEN 4 ELSE estado END DESC,cabine_id"""
+ CASE estado WHEN -2 THEN 'Cobertura parcial de regras' WHEN -1 THEN 'Sem dados recentes' WHEN 0 THEN 'Normal' WHEN 1 THEN 'Atenção' WHEN 2 THEN 'Moderado' ELSE 'Crítico' END Situacao,
+ CASE WHEN estado=-2 THEN 'Revisar regras da cabine' WHEN estado=-1 THEN 'Verificar comunicação dos sensores' WHEN estado=0 THEN 'Acompanhar leituras' WHEN estado=1 THEN 'Investigar o aumento das leituras' ELSE 'Priorizar avaliação técnica' END Proximo_passo,
+ CASE cabine_id """ + " ".join("WHEN "+s.quote(cid)+" THEN "+s.quote(zone) for cid,zone in b.R['setores'].items()) + """ END Setor,
+ temperatura Temperatura,corrente Corrente,corrente_A,corrente_B,corrente_C,temperatura_A,temperatura_B,temperatura_C FROM current_state
+ ORDER BY CASE estado WHEN 3 THEN 5 WHEN -1 THEN 4 WHEN -2 THEN 3 ELSE estado END DESC,cabine_id"""
  p=table(5,'Prioridades · clique na cabine para abrir os detalhes',query,(0,7,24,8));p['options']['cellHeight']='lg'
  b.override(p,'Temperatura',unit='celsius');b.override(p,'Corrente',unit='amp')
  b.override(p,'Cabine',links=[{'title':'Investigar cabine','url':'/d/'+b.DETAIL+'?var-cabine=${__value.raw}&${__url_time_range}'}])
@@ -167,7 +185,7 @@ def simplify_manager(d):
  d['panels'].insert(0,intro(90,'Resumo para decidir prioridades','**Estado atual:** verifique a situação da planta. **Período:** compare quais cabines tiveram mais alertas e mais tempo em risco.\n\nTempo acumulado soma a duração de cada cabine: duas cabines em risco por 1 hora = 2 horas-cabine. Clique em uma cabine para abrir seu histórico.'))
  # Evita classificar uma planta sem inventário completo como normal.
  p=next(p for p in d['panels'] if p['id']==2)
- p['targets'][0]['rawSql']=current_cte()+"SELECT CASE WHEN SUM(estado=-1)>0 THEN 'Dados incompletos' WHEN MAX(estado)=3 THEN 'Crítico' WHEN MAX(estado)=2 THEN 'Moderado' WHEN MAX(estado)=1 THEN 'Atenção' ELSE 'Normal' END Estado FROM current_state"
+ p['targets'][0]['rawSql']=current_cte()+"SELECT CASE WHEN MAX(estado)=3 THEN 'Crítico' WHEN MIN(estado)<0 THEN 'Dados incompletos' WHEN MAX(estado)=2 THEN 'Moderado' WHEN MAX(estado)=1 THEN 'Atenção' ELSE 'Normal' END Estado FROM current_state"
  return d
 
 
@@ -177,6 +195,10 @@ def main():
   (folder/(name+'.json')).write_text(json.dumps(d,ensure_ascii=False,indent=2))
  for path in folder.glob('*.json'):
   d=json.loads(path.read_text());d['tags']=['eletrometry','entrega-v6','ingestao-lotes'];d['refresh']='';d['version']=6;d['description']='Entrega v6 — cinco dashboards. '+d.get('description','');d['links']=[{'title':title,'type':'link','url':'/d/'+uid+'?${__url_time_range}'+('&${cabine:queryparam}' if any(v['name']=='cabine' for v in d['templating']['list']) else '')} for title,uid in [('Analista','eletrometry-visao-geral'),('Gestor','eletrometry-gestor'),('Tendências','eletrometry-tendencias')]]+d['links'];
+  from presentation import layout
+  layout(d)
+  from signals import signals
+  signals(d)
   names={'eletrometry-cabines':'02 · Analista — investigar cabine','eletrometry-gestor':'03 · Gestor — resumo da planta','eletrometry-historico':'04 · Gestor — histórico da cabine','eletrometry-tendencias':'05 · Gestor — tendências e projeções'}
   d['title']=names.get(d['uid'],d['title'])
   if d['uid']!='eletrometry-tendencias':d['time']={'from':'now-1h','to':'now'}

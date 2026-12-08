@@ -1,11 +1,15 @@
-# Os padroes ja usam esta conta e este perfil. Nao e obrigatorio copiar este arquivo.
-aws_account_id = "831154260318"
+# Informe a conta devolvida por aws sts get-caller-identity no perfil do laboratorio.
+aws_account_id = "123456789012"
 aws_profile = "eletrometry-lab"
 # Se o Lab disponibilizar outra role para IoT, informe o ARN aqui:
-# iot_sqs_role_arn = "arn:aws:iam::831154260318:role/NOME_REAL_AUTORIZADO"
+# iot_sqs_role_arn = "arn:aws:iam::123456789012:role/NOME_REAL_AUTORIZADO"
 # Padrao EC2: LabInstanceProfile; padrao IoT: tenta LabRole (permissao nao garantida).
 # Se a deteccao automatica de IP falhar:
 # admin_ipv4_cidr = "SEU_IPV4_PUBLICO/32"
 # Se JA APLICOU a revisao anterior com sua chave, preserve-a para evitar troca da EC2:
 # ssh_public_key_path = "~/.ssh/eletrometry.pub"
 # As senhas e a chave sao geradas automaticamente; nao preencha senhas aqui.
+
+# Transpilador: incluido no apply; null usa LabRole da conta acima.
+# A role precisa confiar em lambda.amazonaws.com e permitir S3, logs e SQS.
+# transpiler_lambda_role_arn = "arn:aws:iam::123456789012:role/ROLE_AUTORIZADA"

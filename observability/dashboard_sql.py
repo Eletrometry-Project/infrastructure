@@ -1,5 +1,6 @@
 """SQL MySQL 8 de leitura. Regras provisórias, sem criar tabelas ou alterar RDS."""
 import json
+import active_policy
 from pathlib import Path
 
 R = json.loads(Path(__file__).with_name('analysis_rules.json').read_text())
@@ -13,11 +14,13 @@ def quote(s):
 def capacity(column='cabine_id'):
     return 'CASE ' + column + ' ' + ' '.join(f'WHEN {quote(k)} THEN {float(v)}' for k,v in R['cabines'].items()) + f" ELSE {float(R['default_max_current_a'])} END"
 
-def base(scope='1=1', recent=False):
+def base(scope='1=1', recent=False, events=True):
     ideal=R['ideal_current_fraction']; ta,tm,tc=R['temperature_thresholds_c']
     a,m,c=R['current_alert_multipliers']; gap=R['max_gap_seconds']; sec=R['event_min_seconds']; win=R['variation_window_seconds']
     phases=' UNION ALL '.join(f"SELECT event_id,cabine_id,tipo,coletado_em,recebido_em,'{p.upper()}' fase,CASE WHEN qualidade_{p}='ok' THEN fase_{p} END valor FROM raw" for p in 'abc')
     raw=f"SELECT * FROM leituras WHERE {scope} AND coletado_em >= {START} - INTERVAL 60 SECOND AND coletado_em <= {END}"
+    if events:
+        return f"WITH raw AS ({raw}), phases AS ({phases}), {active_policy.event_ctes(START, END, scope)}\n"
     if recent:
         raw=' UNION ALL '.join(f"SELECT * FROM ({raw} AND tipo='{kind}' ORDER BY coletado_em DESC,event_id DESC LIMIT 1) t_{kind}" for kind in ['corrente','temperatura'])
     return f"""WITH
@@ -28,11 +31,11 @@ limits AS (
  CASE WHEN tipo='temperatura' THEN {R['ideal_temperature_c']} ELSE ({capacity()})*{ideal} END ideal,
  CASE WHEN tipo='temperatura' THEN {ta} ELSE ({capacity()})*{ideal*a} END lim1,
  CASE WHEN tipo='temperatura' THEN {tm} ELSE ({capacity()})*{ideal*m} END lim2,
- CASE WHEN tipo='temperatura' THEN {tc} ELSE ({capacity()})*{ideal*c} END lim3
+ CASE WHEN tipo='temperatura' THEN {active_policy.critical_sql('TEMPERATURA','cabine_id')} ELSE {active_policy.critical_sql('CORRENTE','cabine_id')} END lim3
  FROM phases
 ),
 levels AS (
- SELECT *,CASE WHEN valor IS NULL THEN NULL WHEN valor>=lim3 THEN 3 WHEN valor>=lim2 THEN 2 WHEN valor>=lim1 THEN 1 ELSE 0 END severity,
+ SELECT *,{active_policy.instant_level()} severity,
  AVG(valor) OVER (PARTITION BY cabine_id,tipo,fase ORDER BY ts RANGE BETWEEN {win} PRECEDING AND 1 PRECEDING) baseline,
  MAX(CASE WHEN tipo='temperatura' THEN valor END) OVER (PARTITION BY cabine_id,fase ORDER BY ts RANGE BETWEEN {gap} PRECEDING AND CURRENT ROW) temp_recent,
  LAG(ts) OVER w prev_ts,LEAD(ts) OVER w next_ts,
@@ -45,25 +48,6 @@ flags AS (
  CASE WHEN next_val IS NOT NULL AND valor IS NOT NULL AND next_ts-ts<={gap}
  THEN GREATEST(0,LEAST(next_ts,UNIX_TIMESTAMP({END}))-GREATEST(ts,UNIX_TIMESTAMP({START}))) ELSE 0 END dt
  FROM levels
-),
-groups_ AS (
- SELECT *,SUM(CASE WHEN severity>0 AND (COALESCE(prev_severity,0)=0 OR ts-prev_ts>{gap}) THEN 1 ELSE 0 END)
- OVER (PARTITION BY cabine_id,tipo,fase ORDER BY ts,event_id) grp
- FROM flags
-),
-marked AS (
- SELECT *,MIN(CASE WHEN severity>0 THEN ts END) OVER (PARTITION BY cabine_id,tipo,fase,grp) event_start
- FROM groups_
-),
-event_groups AS (
- SELECT cabine_id,tipo,fase,grp,MIN(ts) first_ts,MAX(ts) last_ts,MAX(severity) severity,
- MAX(valor) peak,
- MIN(CASE WHEN ts-event_start>={sec} OR (baseline>0 AND valor>=baseline*{1+R['variation_fraction']} AND temp_recent>={ta}) THEN ts END) confirmed_ts,
- SUM(CASE WHEN severity=3 THEN dt ELSE 0 END) critical_seconds
- FROM marked WHERE severity>0 GROUP BY cabine_id,tipo,fase,grp
-),
-events AS (
- SELECT * FROM event_groups WHERE confirmed_ts IS NOT NULL AND last_ts>=UNIX_TIMESTAMP({START})
 ),
 latest AS (SELECT * FROM levels WHERE rn=1 AND coletado_em>={START})
 """
@@ -78,22 +62,22 @@ summary AS (
  SELECT (SELECT COUNT(*) FROM events WHERE severity=3) alertas_criticos,
  (SELECT cabine_id FROM counts ORDER BY critical_seconds DESC,critical_count DESC,n DESC,cabine_id LIMIT 1) cabine_critica,
  (SELECT tipo FROM events GROUP BY tipo ORDER BY COUNT(*) DESC,SUM(critical_seconds) DESC,tipo LIMIT 1) tipo_problema,
- 100.0*(SELECT COUNT(*) FROM counts)/NULLIF((SELECT COUNT(*) FROM inventory),0) pct_ocorrencias,
- 100.0*COALESCE((SELECT SUM(n>=2) FROM counts),0)/NULLIF((SELECT COUNT(*) FROM inventory),0) pct_reincidencia,
+ CASE WHEN EXISTS(SELECT 1 FROM phases WHERE valor IS NOT NULL AND coletado_em>={START}) THEN 100.0*(SELECT COUNT(*) FROM counts)/NULLIF((SELECT COUNT(*) FROM inventory),0) END pct_ocorrencias,
+ CASE WHEN EXISTS(SELECT 1 FROM phases WHERE valor IS NOT NULL AND coletado_em>={START}) THEN 100.0*COALESCE((SELECT SUM(n>=2) FROM counts),0)/NULLIF((SELECT COUNT(*) FROM inventory),0) END pct_reincidencia,
  (SELECT COUNT(*) FROM raw WHERE coletado_em>={START}) amostras
 ),
-recent_events AS (SELECT * FROM events ORDER BY confirmed_ts DESC LIMIT 50)
+recent_events AS (SELECT * FROM confirmations ORDER BY confirmed_ts DESC LIMIT 50)
 SELECT s.*,
  CASE e.severity WHEN 3 THEN 'Crítico' WHEN 2 THEN 'Moderado' WHEN 1 THEN 'Atenção' END Nivel,
  CASE WHEN e.tipo='temperatura' THEN 'Temperatura' WHEN e.tipo='corrente' THEN 'Sobrecarga' END Alerta,
- e.cabine_id Cabine,e.fase Fase,e.peak Valor,
+ e.regra Regra,e.cabine_id Cabine,e.fase Fase,e.peak Valor,
  CASE WHEN e.tipo='temperatura' THEN '°C' WHEN e.tipo='corrente' THEN 'A' END Unidade,
  FROM_UNIXTIME(e.confirmed_ts) Confirmado,
  FROM_UNIXTIME(e.last_ts) Ultima_leitura
 FROM summary s LEFT JOIN recent_events e ON 1=1 ORDER BY e.confirmed_ts DESC"""
 
 def card(cabine):
-    return base('cabine_id='+quote(cabine),recent=True)+"""
+    return base('cabine_id='+quote(cabine),recent=True, events=False)+"""
 SELECT MAX(cabine_id) cabine,
  MAX(CASE WHEN tipo='corrente' AND fase='A' THEN valor END) corrente_a,
  MAX(CASE WHEN tipo='corrente' AND fase='B' THEN valor END) corrente_b,
@@ -105,7 +89,7 @@ SELECT MAX(cabine_id) cabine,
 FROM latest"""
 
 def details():
-    return base(CF)+f""",
+    return base(CF, events=False)+f""",
 wide AS (
  SELECT tipo,ts,MAX(valor) valor,MAX(ideal) ideal,MAX(lim3) lim3,
  CASE WHEN COUNT(valor)=3 THEN AVG(valor) END mean_value
@@ -136,7 +120,7 @@ now_values AS (
  MAX(CASE WHEN tipo=${{sensor:sqlstring}} AND fase=${{fase:sqlstring}} THEN valor END) sensor_valor,
  MAX(CASE WHEN tipo=${{sensor:sqlstring}} AND fase=${{fase:sqlstring}} THEN UNIX_TIMESTAMP({END})-ts END) sensor_idade,
  MAX(CASE WHEN tipo=${{sensor:sqlstring}} AND fase=${{fase:sqlstring}} THEN severity END) sensor_severity,
- CASE WHEN COUNT(valor)<6 OR MAX(UNIX_TIMESTAMP({END})-ts)>{R['offline_seconds']} THEN -1 ELSE MAX(severity) END estado,
+ CASE WHEN COUNT(valor)<6 OR MAX(UNIX_TIMESTAMP({END})-ts)>{R['offline_seconds']} THEN -1 WHEN MAX(severity)<=0 AND MIN(severity)=-2 THEN -2 ELSE MAX(severity) END estado,
  CASE WHEN COUNT(CASE WHEN tipo='corrente' THEN valor END)=3 THEN AVG(CASE WHEN tipo='corrente' THEN valor END) END media_fases
  FROM latest
 ),
@@ -165,7 +149,7 @@ stuck AS (
 SELECT n.*,d.*,l.*,CASE WHEN ${{sensor:sqlstring}}='temperatura' THEN 120 ELSE {R['default_max_current_a']} END sensor_max,
  CASE WHEN ${{sensor:sqlstring}}='temperatura' THEN 'celsius' ELSE 'amp' END sensor_unit,p.duracao_pico,FROM_UNIXTIME(p.pico_ts) pico_hora,
  n.valor_metrica-n.ideal_metrica desvio_atual,
- {R['temperature_thresholds_c'][2]}-n.temperatura margem,
+ {active_policy.critical_sql('TEMPERATURA', '${cabine:sqlstring}')}-n.temperatura margem,
  CASE WHEN n.temperatura IS NULL THEN NULL ELSE t.taxa END taxa,
  CASE WHEN t.taxa>0.05 THEN 'Alta' WHEN t.taxa< -0.05 THEN 'Queda' WHEN t.taxa IS NOT NULL THEN 'Estável' END tendencia,
  100*GREATEST(ABS(n.corrente_a-n.media_fases),ABS(n.corrente_b-n.media_fases),ABS(n.corrente_c-n.media_fases))/NULLIF(n.media_fases,0) desequilibrio,

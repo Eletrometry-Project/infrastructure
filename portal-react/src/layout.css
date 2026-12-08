@@ -1,0 +1,74 @@
+/* Only the board's content scrolls. The navigation and account bar stay in view. */
+html { overscroll-behavior: none; }
+html:has(.instrument), html:has(.portalHome) { background: #0b151f; }
+.workspace.instrument {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+.instrument .desk {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+}
+.instrument .rail { position: static; height: 100%; overscroll-behavior: contain; }
+.instrument .desk main.boardScroll {
+  width: 100%;
+  min-height: 0;
+  margin: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: #48616e #101c28;
+}
+.instrument .boardScroll:focus-visible { outline-offset: -3px; }
+
+.portalHome {
+  --gutter: clamp(20px, 4vw, 100px);
+  --ink: #eaf6f8;
+  --muted: #b3c7d0;
+  --line: #304956;
+  --orange: #7de4d6;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: #0c1923;
+  color: var(--ink);
+}
+.portalHome :is(header, footer, .services, .hero) { padding-inline: var(--gutter); }
+.portalHome :is(header, footer) { background: #0b151f; }
+.portalHome .logo span { color: #102833; background: #72dacb; }
+.portalHome .landing { flex: 1; display: flex; flex-direction: column; max-width: none; width: 100%; margin: 0; }
+.portalHome .hero {
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: clamp(26px, 5vw, 100px);
+  padding-block: clamp(36px, 5vh, 78px);
+  background: radial-gradient(ellipse at 74% 34%, #16363e, transparent 64%), #0e1d28;
+}
+.portalHome .eyebrow { color: #90d7d0; text-transform: uppercase; }
+.portalHome .eyebrow i { background: #75e0ca; }
+.portalHome .hero h1 { font-size: clamp(44px, 5.2vw, 98px); }
+.portalHome .hero p { max-width: 49ch; }
+.portalHome :is(.outline, .soft) { border-color: #52717c; }
+.portalHome .primary { color: #0c262d; background: #86e5d6; }
+.portalHome .primary:hover { background: #aff9ed; }
+.portalHome .actions { flex-wrap: wrap; }
+.portalHome .blueprint { background: #d6e6e3; border-color: #45616b; border-radius: 16px; }
+.portalHome .blueprint img { height: clamp(225px, 33vh, 480px); max-height: none; object-fit: contain; }
+.portalHome .blueprint figcaption { background: #132935; color: #cae3e5; border: 0; letter-spacing: .08em; }
+.portalHome .services { background: #101e29; padding-block: clamp(24px, 3vw, 50px); }
+.portalHome .services h2 { margin: 0 0 18px; font-size: clamp(26px, 2.4vw, 42px); }
+.portalHome .serviceGrid a { background: #152835; border-color: var(--line); }
+.portalHome .serviceGrid a:hover { background: #1c3542; border-color: #59998f; }
+.portalHome .serviceGrid svg { color: #7cdacc; }
+.portalHome .serviceGrid h3 { margin-top: 16px; }
+.portalHome footer { min-height: 72px; height: auto; }
+
+@media (max-width: 680px) {
+  .portalHome .hero { grid-template-columns: minmax(0,1fr); }
+  .portalHome .hero h1 { font-size: clamp(38px, 9.5vw, 58px); }
+  .portalHome .blueprint img { height: auto; max-height: 280px; }
+}

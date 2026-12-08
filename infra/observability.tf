@@ -81,10 +81,25 @@ locals {
     grafana_url      = "http://${aws_lb.grafana.dns_name}"
     public_ip        = aws_eip.observability.public_ip
   }
-  observability_cloud_init = templatefile("${path.module}/panel-bootstrap.tftpl", {
-    files   = filebase64("${path.module}/panel-files.br")
+  panel_bundle_sha = filesha256("${path.module}/panel-files.br")
+  panel_base64     = filebase64("${path.module}/panel-files.br")
+  panel_parts      = [for i in range(ceil(length(local.panel_base64) / 4000)) : substr(local.panel_base64, i * 4000, 4000)]
+}
+
+resource "aws_ssm_parameter" "panel_bundle" {
+  for_each = { for i, part in local.panel_parts : format("%03d", i) => part }
+  name     = "/${local.name}/observability/${local.panel_bundle_sha}/${each.key}"
+  type     = "String"
+  value    = each.value
+}
+
+locals {
+  observability_cloud_init = replace(templatefile("${path.module}/panel-bootstrap.tftpl", {
+    parts   = jsonencode([for key in sort(keys(aws_ssm_parameter.panel_bundle)) : aws_ssm_parameter.panel_bundle[key].name])
+    region  = var.aws_region
+    digest  = local.panel_bundle_sha
     runtime = base64encode(jsonencode(local.observability_runtime))
-  })
+  }), "\r\n", "\n")
 }
 resource "aws_instance" "observability" {
   ami                         = local.consumer_ami_id

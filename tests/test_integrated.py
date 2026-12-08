@@ -60,6 +60,9 @@ class IntegratedTests(unittest.TestCase):
         dashboard=json.loads((ROOT/'observability/dashboards/eletrometry.json').read_text())
         self.assertEqual(dashboard['uid'],'eletrometry-cabines')
         for panel in dashboard['panels']:
+            if panel['type']=='text':
+                self.assertIn('ELT',panel['title'])
+                continue
             target=panel.get('targets',[{}])[0]
             if 'rawSql' in target:
                 self.assertIn('${cabine:sqlstring}',target['rawSql'])
@@ -67,14 +70,28 @@ class IntegratedTests(unittest.TestCase):
                 self.assertEqual(target.get('panelId'),1)
 
     def test_cloudinit_size_and_decodable_payload(self):
-        import subprocess
+        import ast, hashlib, subprocess
         packed = (ROOT/'infra/panel-files.br').read_bytes()
-        runtime = {'db_host':'example.us-east-1.rds.amazonaws.com','passwords':'A'*128}
+        parts = base64.b64encode(packed).decode()
+        values = {f'/lab/observability/revision/{i:03}': parts[offset:offset+4000]
+                  for i, offset in enumerate(range(0, len(parts), 4000))}
+        runtime = {'db_host':'example.us-east-1.rds.amazonaws.com','admin_password':'a'*32,
+                   'mysql_password':'b'*32,'grafana_password':'c'*32,'neo4j_password':'d'*32}
+        digest = hashlib.sha256(packed).hexdigest()
         template = (ROOT/'infra/panel-bootstrap.tftpl').read_text()
-        script = template.replace('${files}',base64.b64encode(packed).decode()).replace(
-            '${runtime}',base64.b64encode(json.dumps(runtime).encode()).decode())
-        compile(script, '<user-data>', 'exec')
+        script = (template.replace('${parts}', json.dumps(list(values))).replace('${region}', 'us-east-1')
+                  .replace('${digest}', digest).replace('${runtime}',base64.b64encode(json.dumps(runtime).encode()).decode()))
+        module = ast.parse(script)
+        compile(module, '<user-data>', 'exec')
         self.assertLessEqual(len(gzip.compress(script.encode())), 16384)
+        reader = next(node for node in module.body if isinstance(node, ast.FunctionDef) and node.name=='read_bundle')
+        ctx = {'base64':base64, 'hashlib':hashlib}
+        exec(compile(ast.Module(body=[reader],type_ignores=[]), '<bundle-reader>', 'exec'),ctx)
+        client = MagicMock()
+        client.get_parameter.side_effect = lambda Name: {'Parameter':{'Value':values[Name]}}
+        self.assertEqual(ctx['read_bundle'](client,list(values),digest),packed)
+        with self.assertRaises(ValueError):
+            ctx['read_bundle'](client,list(reversed(values)),digest)
         decoded = subprocess.check_output(['node','-e',
             "process.stdout.write(require('node:zlib').brotliDecompressSync(require('node:fs').readFileSync(0)))"], input=packed)
         files = json.loads(decoded)

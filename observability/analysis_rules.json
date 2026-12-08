@@ -1,19 +1,58 @@
 {
   "provisional": true,
-  "cabines": {"cabine-001": 600, "cabine-002": 600, "cabine-003": 600},
+  "cabines": {
+    "cabine-001": 600,
+    "cabine-002": 600,
+    "cabine-003": 600,
+    "cabine-004": 600,
+    "cabine-005": 600,
+    "cabine-006": 600,
+    "cabine-007": 600,
+    "cabine-008": 600,
+    "cabine-009": 600,
+    "cabine-010": 600,
+    "cabine-011": 600,
+    "cabine-012": 600
+  },
   "default_max_current_a": 600,
   "ideal_current_fraction": 0.66,
-  "current_alert_multipliers": [1.15, 1.30, 1.45],
+  "current_alert_multipliers": [
+    1.15,
+    1.3,
+    1.45
+  ],
   "ideal_temperature_c": 60,
-  "temperature_thresholds_c": [70, 80, 90],
+  "temperature_thresholds_c": [
+    70,
+    80,
+    90
+  ],
   "event_min_seconds": 10,
-  "variation_fraction": 0.20,
+  "variation_fraction": 0.2,
   "variation_window_seconds": 10,
   "max_gap_seconds": 5,
   "stale_seconds": 15,
   "offline_seconds": 60,
   "stuck_seconds": 300,
-  "imbalance_thresholds_percent": [5, 10, 20],
+  "imbalance_thresholds_percent": [
+    5,
+    10,
+    20
+  ],
   "peak_fraction": 0.95,
-  "refresh": "30s"
+  "refresh": "30s",
+  "setores": {
+    "cabine-001": "Produção",
+    "cabine-002": "Produção",
+    "cabine-003": "Produção",
+    "cabine-004": "Utilidades",
+    "cabine-005": "Utilidades",
+    "cabine-006": "Utilidades",
+    "cabine-007": "Refrigeração",
+    "cabine-008": "Refrigeração",
+    "cabine-009": "Refrigeração",
+    "cabine-010": "Apoio",
+    "cabine-011": "Apoio",
+    "cabine-012": "Apoio"
+  }
 }

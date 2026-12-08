@@ -212,21 +212,21 @@ def smoke(config):
     return result
 
 
-def simulator_args(config, output, continuous=False, duration=120):
+def simulator_args(config, output, continuous=False, duration=120, cabins=3):
     command = [str(ROOT / 'venv/bin/python'), str(ROOT / 'telemetry/simulador_eletrometry.py'), 'simular',
-               '--config', str(ROOT / 'telemetry/config_industrial.json'), '--cabines', '3',
+               '--config', str(ROOT / 'telemetry/config_industrial.json'), '--cabines', str(cabins), '--taxa-envio', str(max(20,3*cabins)),
                '--temperatura-intervalo', '1', '--modo', 'tempo-real', '--destino', 'iot', '--regiao', config['aws_region'],
                '--endpoint', endpoint(config), '--executor', 'ec2-lab', '--saida', str(output)]
     return command + (['--continuo'] if continuous else ['--duracao', str(duration)])
 
 
-def simulate(config, duration):
+def simulate(config, duration, cabins=12):
     if service('eletrometry-consumer') != 'active':
         raise RuntimeError('Consumidor nao esta ativo; consulte logs')
     output = STATE / 'checks' / uuid.uuid4().hex
     output.mkdir(parents=True)
-    print('Simulando 3 cabines por %ds. Pasta: %s' % (duration, output), flush=True)
-    rc = subprocess.call(simulator_args(config, output, duration=duration))
+    print('Simulando %d cabines por %ds. Pasta: %s' % (cabins, duration, output), flush=True)
+    rc = subprocess.call(simulator_args(config, output, duration=duration, cabins=cabins))
     manifests = list(output.glob('*/manifesto.json'))
     if rc or len(manifests) != 1:
         raise RuntimeError('Simulador falhou; consulte o resumo e as pendencias em ' + str(output))
@@ -234,27 +234,31 @@ def simulate(config, duration):
     manifest = json.loads(manifests[0].read_text())
     summary = json.loads((folder / 'resumo.json').read_text())
     expected = expected_events(folder)
-    count = 3 * duration * 2
+    count = cabins * duration * 2
     if len(expected) != count or summary['mensagens_aceitas_iot'] != count or summary['pendencias'] or summary['erro']:
         raise RuntimeError('Geracao/publicacao incompleta: ' + json.dumps(summary))
     return verify_run(config, manifest['run_id'], expected)
 
 
 def demo_values(tick, cabine):
-    # Patamares de 30 s separados por recuperacao; eventos >10 s.
-    stage=(tick//30)%8
-    level={0:0,1:1,2:0,3:2,4:0,5:3,6:0,7:3}[stage]
-    currents=[240,470,530,590]
-    temps=[45,74,84,95]
-    amp=currents[level];temp=temps[level]
-    if cabine==2 and level:
-        return [amp,amp*0.65,amp*0.7],[temp,55,54]
-    if cabine==3 and level:
-        return [250,245,248],[temp,temp-1,temp-2]
-    return [amp,amp-2,amp-4],[temp,temp-1,temp-2]
+    # 12-cabin rehearsal: independent loads, delayed heating, staggered events.
+    if cabine==2:
+        return [330,316,310],[87,76,73]
+    if 1<=cabine<=12:
+        load=[0,345,330,370,280,265,290,350,375,335,167,195,230][cabine]
+        phase=(tick+cabine*19)%180
+        amps=round(load*(1+.08*math.sin(phase/29)),2)
+        heat=round(35+load*.068+2.6*math.sin((phase-20)/29),2)
+        if cabine==3 and tick%180<45: heat=93
+        if cabine==5 and 25<=tick%180<95: amps=480
+        if cabine==8 and 60<=tick%180<140: heat=82
+        if cabine==9 and 105<=tick%180<160: amps=582
+        if cabine==11 and 130<=tick%180<175: heat=71
+        return [amps,round(amps*(.65 if cabine==6 else .97),2),round(amps*.94,2)],[heat,round(heat-2,2),round(heat-4,2)]
+    raise ValueError('Cabine fora da planta')
 
 
-def demonstrate(config,duration):
+def demonstrate(config,duration,cabins=12):
     if service('eletrometry-consumer')!='active':
         raise RuntimeError('Consumidor inativo')
     run='demo-criticidades-'+uuid.uuid4().hex
@@ -264,7 +268,7 @@ def demonstrate(config,duration):
     for tick in range(duration):
         time.sleep(max(0,start+tick-time.monotonic()))
         timestamp=datetime.now(timezone.utc).isoformat()
-        for cabine in range(1,4):
+        for cabine in range(1,cabins+1):
             cid='cabine-%03d'%cabine
             current,temp=demo_values(tick,cabine)
             for kind,values in [('corrente',current),('temperatura',temp)]:
@@ -283,6 +287,7 @@ def main():
     parser.add_argument('action', choices=['status', 'testar', 'simular', 'live'])
     parser.add_argument('--duration', type=int, default=120)
     parser.add_argument('--scenario', choices=['normal','criticidades'], default='normal')
+    parser.add_argument('--cabines',type=int,choices=range(1,13),default=12)
     args = parser.parse_args()
     if not 1 <= args.duration <= 600:
         parser.error('duration deve estar entre 1 e 600 segundos')
@@ -294,9 +299,13 @@ def main():
             return smoke(config)
     if args.action == 'simular':
         with isolated_simulation():
-            return demonstrate(config,args.duration) if args.scenario=='criticidades' else simulate(config,args.duration)
+            return demonstrate(config,args.duration,args.cabines) if args.scenario=='criticidades' else simulate(config,args.duration,args.cabines)
     # Executado como eletrometry; nunca abre credenciais MySQL no modo live.
-    return subprocess.call(simulator_args(config, STATE / 'live', continuous=True))
+    setting = Path('/run/eletrometry-live-count')
+    cabins = int(setting.read_text()) if setting.exists() else 3
+    if not 1 <= cabins <= 12:
+        raise RuntimeError('Quantidade de cabines fora da faixa')
+    return subprocess.call(simulator_args(config, STATE / 'live', continuous=True, cabins=cabins))
 
 
 if __name__ == '__main__':

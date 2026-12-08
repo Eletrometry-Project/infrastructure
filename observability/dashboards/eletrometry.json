@@ -8,10 +8,11 @@
   "tags": [
     "eletrometry",
     "entrega-v6",
-    "ingestao-lotes"
+    "ingestao-lotes",
+    "elt-aa03fecda512"
   ],
   "timezone": "browser",
-  "refresh": "",
+  "refresh": "30s",
   "time": {
     "from": "now-1h",
     "to": "now"
@@ -30,7 +31,7 @@
       "30d"
     ]
   },
-  "description": "Entrega v6 — cinco dashboards. Dados do RDS. Layout v3, painéis nativos. Regras provisórias em REGRAS-DASHBOARDS.md.",
+  "description": "Regras ELT aa03fecda512 · episódios consolidados por cabine, grandeza e fase.",
   "annotations": {
     "list": []
   },
@@ -94,12 +95,27 @@
   ],
   "panels": [
     {
-      "id": 1,
-      "title": "${cabine:text} · estado no fim do período",
-      "type": "stat",
+      "id": 901,
+      "title": "ELT · aa03fecda512   |   Atenção  /  Moderado  /  Crítico",
+      "type": "text",
       "gridPos": {
         "x": 0,
         "y": 0,
+        "w": 24,
+        "h": 3
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "001 e 004–012 · 70 / 80 / 90 °C · 455.4 / 514.8 / 574.2 A &nbsp; **|** &nbsp; 002 · 70 / 80 / 90 °C · 455.4 / 514.8 / 574.2 A &nbsp; **|** &nbsp; 003 · 70 / 80 / 90 °C · 455.4 / 514.8 / 574.2 A"
+      }
+    },
+    {
+      "id": 1,
+      "title": "Faixa da última leitura",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 3,
         "w": 4,
         "h": 3
       },
@@ -115,7 +131,7 @@
             "type": "mysql",
             "uid": "eletrometry-mysql"
           },
-          "rawSql": "SELECT /*+ MAX_EXECUTION_TIME(15000) */ * FROM (WITH\nraw AS (SELECT * FROM leituras WHERE cabine_id = ${cabine:sqlstring} AND coletado_em >= FROM_UNIXTIME(${__from}/1000.0) - INTERVAL 60 SECOND AND coletado_em <= LEAST(FROM_UNIXTIME(${__to}/1000.0), UTC_TIMESTAMP(3))),\nphases AS (SELECT event_id,cabine_id,tipo,coletado_em,recebido_em,'A' fase,CASE WHEN qualidade_a='ok' THEN fase_a END valor FROM raw UNION ALL SELECT event_id,cabine_id,tipo,coletado_em,recebido_em,'B' fase,CASE WHEN qualidade_b='ok' THEN fase_b END valor FROM raw UNION ALL SELECT event_id,cabine_id,tipo,coletado_em,recebido_em,'C' fase,CASE WHEN qualidade_c='ok' THEN fase_c END valor FROM raw),\nlimits AS (\n SELECT *,UNIX_TIMESTAMP(coletado_em) ts,\n CASE WHEN tipo='temperatura' THEN 60 ELSE (CASE cabine_id WHEN 'cabine-001' THEN 600.0 WHEN 'cabine-002' THEN 600.0 WHEN 'cabine-003' THEN 600.0 ELSE 600.0 END)*0.66 END ideal,\n CASE WHEN tipo='temperatura' THEN 70 ELSE (CASE cabine_id WHEN 'cabine-001' THEN 600.0 WHEN 'cabine-002' THEN 600.0 WHEN 'cabine-003' THEN 600.0 ELSE 600.0 END)*0.759 END lim1,\n CASE WHEN tipo='temperatura' THEN 80 ELSE (CASE cabine_id WHEN 'cabine-001' THEN 600.0 WHEN 'cabine-002' THEN 600.0 WHEN 'cabine-003' THEN 600.0 ELSE 600.0 END)*0.8580000000000001 END lim2,\n CASE WHEN tipo='temperatura' THEN 90 ELSE (CASE cabine_id WHEN 'cabine-001' THEN 600.0 WHEN 'cabine-002' THEN 600.0 WHEN 'cabine-003' THEN 600.0 ELSE 600.0 END)*0.957 END lim3\n FROM phases\n),\nlevels AS (\n SELECT *,CASE WHEN valor IS NULL THEN NULL WHEN valor>=lim3 THEN 3 WHEN valor>=lim2 THEN 2 WHEN valor>=lim1 THEN 1 ELSE 0 END severity,\n AVG(valor) OVER (PARTITION BY cabine_id,tipo,fase ORDER BY ts RANGE BETWEEN 10 PRECEDING AND 1 PRECEDING) baseline,\n MAX(CASE WHEN tipo='temperatura' THEN valor END) OVER (PARTITION BY cabine_id,fase ORDER BY ts RANGE BETWEEN 5 PRECEDING AND CURRENT ROW) temp_recent,\n LAG(ts) OVER w prev_ts,LEAD(ts) OVER w next_ts,\n LEAD(valor) OVER w next_val,\n ROW_NUMBER() OVER (PARTITION BY cabine_id,tipo,fase ORDER BY ts DESC,event_id DESC) rn\n FROM limits WINDOW w AS (PARTITION BY cabine_id,tipo,fase ORDER BY ts,event_id)\n),\nflags AS (\n SELECT *,LAG(severity) OVER (PARTITION BY cabine_id,tipo,fase ORDER BY ts,event_id) prev_severity,\n CASE WHEN next_val IS NOT NULL AND valor IS NOT NULL AND next_ts-ts<=5\n THEN GREATEST(0,LEAST(next_ts,UNIX_TIMESTAMP(LEAST(FROM_UNIXTIME(${__to}/1000.0), UTC_TIMESTAMP(3))))-GREATEST(ts,UNIX_TIMESTAMP(FROM_UNIXTIME(${__from}/1000.0)))) ELSE 0 END dt\n FROM levels\n),\ngroups_ AS (\n SELECT *,SUM(CASE WHEN severity>0 AND (COALESCE(prev_severity,0)=0 OR ts-prev_ts>5) THEN 1 ELSE 0 END)\n OVER (PARTITION BY cabine_id,tipo,fase ORDER BY ts,event_id) grp\n FROM flags\n),\nmarked AS (\n SELECT *,MIN(CASE WHEN severity>0 THEN ts END) OVER (PARTITION BY cabine_id,tipo,fase,grp) event_start\n FROM groups_\n),\nevent_groups AS (\n SELECT cabine_id,tipo,fase,grp,MIN(ts) first_ts,MAX(ts) last_ts,MAX(severity) severity,\n MAX(valor) peak,\n MIN(CASE WHEN ts-event_start>=10 OR (baseline>0 AND valor>=baseline*1.2 AND temp_recent>=70) THEN ts END) confirmed_ts,\n SUM(CASE WHEN severity=3 THEN dt ELSE 0 END) critical_seconds\n FROM marked WHERE severity>0 GROUP BY cabine_id,tipo,fase,grp\n),\nevents AS (\n SELECT * FROM event_groups WHERE confirmed_ts IS NOT NULL AND last_ts>=UNIX_TIMESTAMP(FROM_UNIXTIME(${__from}/1000.0))\n),\nlatest AS (SELECT * FROM levels WHERE rn=1 AND coletado_em>=FROM_UNIXTIME(${__from}/1000.0))\n,\nwide AS (\n SELECT tipo,ts,MAX(valor) valor,MAX(ideal) ideal,MAX(lim3) lim3,\n CASE WHEN COUNT(valor)=3 THEN AVG(valor) END mean_value\n FROM levels GROUP BY tipo,ts\n),\nwide_next AS (\n SELECT *,LEAD(ts) OVER w next_ts,LEAD(valor) OVER w next_val FROM wide WINDOW w AS (PARTITION BY tipo ORDER BY ts)\n),\nwide_time AS (\n SELECT *,CASE WHEN next_val IS NOT NULL AND valor IS NOT NULL AND next_ts-ts<=5\n THEN GREATEST(0,LEAST(next_ts,UNIX_TIMESTAMP(LEAST(FROM_UNIXTIME(${__to}/1000.0), UTC_TIMESTAMP(3))))-GREATEST(ts,UNIX_TIMESTAMP(FROM_UNIXTIME(${__from}/1000.0)))) ELSE 0 END dt\n FROM wide_next\n),\nnow_values AS (\n SELECT MAX(CASE WHEN tipo='temperatura' THEN valor END) temperatura,\n MAX(CASE WHEN tipo='corrente' THEN valor END) corrente,\n MAX(CASE WHEN tipo=${metrica:sqlstring} THEN valor END) valor_metrica,\n MAX(CASE WHEN tipo=${metrica:sqlstring} THEN ideal END) ideal_metrica,\n MAX(CASE WHEN tipo='corrente' AND fase='A' THEN valor END) corrente_a,\n MAX(CASE WHEN tipo='corrente' AND fase='B' THEN valor END) corrente_b,\n MAX(CASE WHEN tipo='corrente' AND fase='C' THEN valor END) corrente_c,\n MAX(CASE WHEN tipo='temperatura' AND fase='A' THEN valor END) temperatura_a,\n MAX(CASE WHEN tipo='temperatura' AND fase='B' THEN valor END) temperatura_b,\n MAX(CASE WHEN tipo='temperatura' AND fase='C' THEN valor END) temperatura_c,\n MAX(CASE WHEN tipo='corrente' AND fase='A' THEN UNIX_TIMESTAMP(LEAST(FROM_UNIXTIME(${__to}/1000.0), UTC_TIMESTAMP(3)))-ts END) idade_a,\n MAX(CASE WHEN tipo='corrente' AND fase='B' THEN UNIX_TIMESTAMP(LEAST(FROM_UNIXTIME(${__to}/1000.0), UTC_TIMESTAMP(3)))-ts END) idade_b,\n MAX(CASE WHEN tipo='corrente' AND fase='C' THEN UNIX_TIMESTAMP(LEAST(FROM_UNIXTIME(${__to}/1000.0), UTC_TIMESTAMP(3)))-ts END) idade_c,\n MAX(CASE WHEN tipo=${sensor:sqlstring} AND fase=${fase:sqlstring} THEN valor END) sensor_valor,\n MAX(CASE WHEN tipo=${sensor:sqlstring} AND fase=${fase:sqlstring} THEN UNIX_TIMESTAMP(LEAST(FROM_UNIXTIME(${__to}/1000.0), UTC_TIMESTAMP(3)))-ts END) sensor_idade,\n MAX(CASE WHEN tipo=${sensor:sqlstring} AND fase=${fase:sqlstring} THEN severity END) sensor_severity,\n CASE WHEN COUNT(valor)<6 OR MAX(UNIX_TIMESTAMP(LEAST(FROM_UNIXTIME(${__to}/1000.0), UTC_TIMESTAMP(3)))-ts)>60 THEN -1 ELSE MAX(severity) END estado,\n CASE WHEN COUNT(CASE WHEN tipo='corrente' THEN valor END)=3 THEN AVG(CASE WHEN tipo='corrente' THEN valor END) END media_fases\n FROM latest\n),\ndurations AS (\n SELECT SUM(CASE WHEN tipo=${metrica:sqlstring} AND valor>ideal THEN dt ELSE 0 END) tempo_desvio,\n SUM(CASE WHEN tipo=${metrica:sqlstring} AND valor>=lim3 THEN dt ELSE 0 END) tempo_critico\n FROM wide_time WHERE ts>=UNIX_TIMESTAMP(FROM_UNIXTIME(${__from}/1000.0))-5\n),\nload_stats AS (\n SELECT MAX(CASE WHEN ts>=UNIX_TIMESTAMP(LEAST(FROM_UNIXTIME(${__to}/1000.0), UTC_TIMESTAMP(3)))-86400 THEN mean_value END) pico,AVG(mean_value) padrao FROM wide_time\n WHERE tipo='corrente' AND ts>=UNIX_TIMESTAMP(FROM_UNIXTIME(${__from}/1000.0))\n),\npeak_stats AS (\n SELECT SUM(CASE WHEN w.mean_value>=l.pico*0.95 THEN w.dt ELSE 0 END) duracao_pico,\n MIN(CASE WHEN w.mean_value=l.pico THEN w.ts END) pico_ts\n FROM wide_time w CROSS JOIN load_stats l WHERE w.tipo='corrente' AND w.ts>=GREATEST(UNIX_TIMESTAMP(FROM_UNIXTIME(${__from}/1000.0)),UNIX_TIMESTAMP(LEAST(FROM_UNIXTIME(${__to}/1000.0), UTC_TIMESTAMP(3)))-86400)\n),\ntrend AS (\n SELECT (MAX(CASE WHEN rn=1 THEN valor END)-AVG(CASE WHEN ts BETWEEN UNIX_TIMESTAMP(LEAST(FROM_UNIXTIME(${__to}/1000.0), UTC_TIMESTAMP(3)))-65 AND UNIX_TIMESTAMP(LEAST(FROM_UNIXTIME(${__to}/1000.0), UTC_TIMESTAMP(3)))-55 THEN valor END)) taxa\n FROM (SELECT *,ROW_NUMBER() OVER (ORDER BY ts DESC) rn FROM wide WHERE tipo='temperatura') x\n),\nstuck AS (\n SELECT tipo,fase,CASE WHEN COUNT(valor)>=250 AND MAX(ts)-MIN(ts)>=300-5 AND MAX(valor)=MIN(valor) THEN 1 ELSE 0 END travado\n FROM levels WHERE ts>=UNIX_TIMESTAMP(LEAST(FROM_UNIXTIME(${__to}/1000.0), UTC_TIMESTAMP(3)))-300 GROUP BY tipo,fase\n)\nSELECT n.*,d.*,l.*,CASE WHEN ${sensor:sqlstring}='temperatura' THEN 120 ELSE 600 END sensor_max,\n CASE WHEN ${sensor:sqlstring}='temperatura' THEN 'celsius' ELSE 'amp' END sensor_unit,p.duracao_pico,FROM_UNIXTIME(p.pico_ts) pico_hora,\n n.valor_metrica-n.ideal_metrica desvio_atual,\n 90-n.temperatura margem,\n CASE WHEN n.temperatura IS NULL THEN NULL ELSE t.taxa END taxa,\n CASE WHEN t.taxa>0.05 THEN 'Alta' WHEN t.taxa< -0.05 THEN 'Queda' WHEN t.taxa IS NOT NULL THEN 'Estável' END tendencia,\n 100*GREATEST(ABS(n.corrente_a-n.media_fases),ABS(n.corrente_b-n.media_fases),ABS(n.corrente_c-n.media_fases))/NULLIF(n.media_fases,0) desequilibrio,\n CASE WHEN n.media_fases IS NULL OR n.media_fases=0 THEN NULL WHEN 100*GREATEST(ABS(n.corrente_a-n.media_fases),ABS(n.corrente_b-n.media_fases),ABS(n.corrente_c-n.media_fases))/NULLIF(n.media_fases,0)>=20 THEN 'CRÍTICO' WHEN 100*GREATEST(ABS(n.corrente_a-n.media_fases),ABS(n.corrente_b-n.media_fases),ABS(n.corrente_c-n.media_fases))/NULLIF(n.media_fases,0)>=10 THEN 'MODERADO' WHEN 100*GREATEST(ABS(n.corrente_a-n.media_fases),ABS(n.corrente_b-n.media_fases),ABS(n.corrente_c-n.media_fases))/NULLIF(n.media_fases,0)>5 THEN 'ATENÇÃO' ELSE 'NORMAL' END desequilibrio_status,\n n.corrente_a-n.media_fases delta_a,n.corrente_b-n.media_fases delta_b,n.corrente_c-n.media_fases delta_c,\n 100*(n.corrente_a-n.media_fases)/NULLIF(n.media_fases,0) delta_pct_a,\n 100*(n.corrente_b-n.media_fases)/NULLIF(n.media_fases,0) delta_pct_b,\n 100*(n.corrente_c-n.media_fases)/NULLIF(n.media_fases,0) delta_pct_c,\n CASE WHEN n.media_fases IS NULL THEN NULL WHEN n.corrente_a>=GREATEST(n.corrente_b,n.corrente_c) THEN 'R (A)' WHEN n.corrente_b>=n.corrente_c THEN 'S (B)' ELSE 'T (C)' END maior_fase,\n CASE WHEN n.sensor_valor IS NULL THEN 'Sem dados' WHEN n.sensor_idade>=60 THEN 'Sem atualização' WHEN n.sensor_idade>=15 THEN 'Atrasado'\n WHEN (SELECT travado FROM stuck WHERE tipo=${sensor:sqlstring} AND fase=${fase:sqlstring})=1 THEN 'Valor constante ≥5 min' ELSE 'Atualizando' END sensor_estado\n,\nCASE WHEN n.corrente_a IS NULL THEN 'Sem dados' WHEN n.idade_a>=60 THEN 'Sem atualização' WHEN n.idade_a>=15 THEN 'Atrasado' WHEN (SELECT travado FROM stuck WHERE tipo='corrente' AND fase='A')=1 THEN 'Constante ≥5 min' ELSE 'Atualizando' END saude_a,\nCASE WHEN n.corrente_b IS NULL THEN 'Sem dados' WHEN n.idade_b>=60 THEN 'Sem atualização' WHEN n.idade_b>=15 THEN 'Atrasado' WHEN (SELECT travado FROM stuck WHERE tipo='corrente' AND fase='B')=1 THEN 'Constante ≥5 min' ELSE 'Atualizando' END saude_b,\nCASE WHEN n.corrente_c IS NULL THEN 'Sem dados' WHEN n.idade_c>=60 THEN 'Sem atualização' WHEN n.idade_c>=15 THEN 'Atrasado' WHEN (SELECT travado FROM stuck WHERE tipo='corrente' AND fase='C')=1 THEN 'Constante ≥5 min' ELSE 'Atualizando' END saude_c\nFROM now_values n CROSS JOIN durations d CROSS JOIN load_stats l CROSS JOIN peak_stats p CROSS JOIN trend t\n) bounded_query",
+          "rawSql": "SELECT /*+ MAX_EXECUTION_TIME(15000) */ * FROM (WITH\nraw AS (SELECT * FROM leituras WHERE cabine_id = ${cabine:sqlstring} AND coletado_em >= FROM_UNIXTIME(${__from}/1000.0) - INTERVAL 60 SECOND AND coletado_em <= LEAST(FROM_UNIXTIME(${__to}/1000.0), UTC_TIMESTAMP(3))),\nphases AS (SELECT event_id,cabine_id,tipo,coletado_em,recebido_em,'A' fase,CASE WHEN qualidade_a='ok' THEN fase_a END valor FROM raw UNION ALL SELECT event_id,cabine_id,tipo,coletado_em,recebido_em,'B' fase,CASE WHEN qualidade_b='ok' THEN fase_b END valor FROM raw UNION ALL SELECT event_id,cabine_id,tipo,coletado_em,recebido_em,'C' fase,CASE WHEN qualidade_c='ok' THEN fase_c END valor FROM raw),\nlimits AS (\n SELECT *,UNIX_TIMESTAMP(coletado_em) ts,\n CASE WHEN tipo='temperatura' THEN 60 ELSE (CASE cabine_id WHEN 'cabine-001' THEN 600.0 WHEN 'cabine-002' THEN 600.0 WHEN 'cabine-003' THEN 600.0 WHEN 'cabine-004' THEN 600.0 WHEN 'cabine-005' THEN 600.0 WHEN 'cabine-006' THEN 600.0 WHEN 'cabine-007' THEN 600.0 WHEN 'cabine-008' THEN 600.0 WHEN 'cabine-009' THEN 600.0 WHEN 'cabine-010' THEN 600.0 WHEN 'cabine-011' THEN 600.0 WHEN 'cabine-012' THEN 600.0 ELSE 600.0 END)*0.66 END ideal,\n CASE WHEN tipo='temperatura' THEN 70 ELSE (CASE cabine_id WHEN 'cabine-001' THEN 600.0 WHEN 'cabine-002' THEN 600.0 WHEN 'cabine-003' THEN 600.0 WHEN 'cabine-004' THEN 600.0 WHEN 'cabine-005' THEN 600.0 WHEN 'cabine-006' THEN 600.0 WHEN 'cabine-007' THEN 600.0 WHEN 'cabine-008' THEN 600.0 WHEN 'cabine-009' THEN 600.0 WHEN 'cabine-010' THEN 600.0 WHEN 'cabine-011' THEN 600.0 WHEN 'cabine-012' THEN 600.0 ELSE 600.0 END)*0.759 END lim1,\n CASE WHEN tipo='temperatura' THEN 80 ELSE (CASE cabine_id WHEN 'cabine-001' THEN 600.0 WHEN 'cabine-002' THEN 600.0 WHEN 'cabine-003' THEN 600.0 WHEN 'cabine-004' THEN 600.0 WHEN 'cabine-005' THEN 600.0 WHEN 'cabine-006' THEN 600.0 WHEN 'cabine-007' THEN 600.0 WHEN 'cabine-008' THEN 600.0 WHEN 'cabine-009' THEN 600.0 WHEN 'cabine-010' THEN 600.0 WHEN 'cabine-011' THEN 600.0 WHEN 'cabine-012' THEN 600.0 ELSE 600.0 END)*0.8580000000000001 END lim2,\n CASE WHEN tipo='temperatura' THEN (CASE cabine_id WHEN 'cabine-001' THEN 90.0 WHEN 'cabine-002' THEN 90.0 WHEN 'cabine-003' THEN 90.0 WHEN 'cabine-004' THEN 90.0 WHEN 'cabine-005' THEN 90.0 WHEN 'cabine-006' THEN 90.0 WHEN 'cabine-007' THEN 90.0 WHEN 'cabine-008' THEN 90.0 WHEN 'cabine-009' THEN 90.0 WHEN 'cabine-010' THEN 90.0 WHEN 'cabine-011' THEN 90.0 WHEN 'cabine-012' THEN 90.0 END) ELSE (CASE cabine_id WHEN 'cabine-001' THEN 574.2 WHEN 'cabine-002' THEN 574.2 WHEN 'cabine-003' THEN 574.2 WHEN 'cabine-004' THEN 574.2 WHEN 'cabine-005' THEN 574.2 WHEN 'cabine-006' THEN 574.2 WHEN 'cabine-007' THEN 574.2 WHEN 'cabine-008' THEN 574.2 WHEN 'cabine-009' THEN 574.2 WHEN 'cabine-010' THEN 574.2 WHEN 'cabine-011' THEN 574.2 WHEN 'cabine-012' THEN 574.2 END) END lim3\n FROM phases\n),\nlevels AS (\n SELECT *,CASE WHEN valor IS NULL THEN NULL WHEN cabine_id IN ('cabine-001','cabine-002','cabine-003','cabine-004','cabine-005','cabine-006','cabine-007','cabine-008','cabine-009','cabine-010','cabine-011','cabine-012') AND tipo='temperatura' AND valor >= 90 THEN 3 WHEN cabine_id IN ('cabine-001','cabine-002','cabine-003','cabine-004','cabine-005','cabine-006','cabine-007','cabine-008','cabine-009','cabine-010','cabine-011','cabine-012') AND tipo='corrente' AND valor >= 574.2 THEN 3 WHEN cabine_id IN ('cabine-001','cabine-002','cabine-003','cabine-004','cabine-005','cabine-006','cabine-007','cabine-008','cabine-009','cabine-010','cabine-011','cabine-012') AND tipo='temperatura' AND valor >= 80 THEN 2 WHEN cabine_id IN ('cabine-001','cabine-002','cabine-003','cabine-004','cabine-005','cabine-006','cabine-007','cabine-008','cabine-009','cabine-010','cabine-011','cabine-012') AND tipo='corrente' AND valor >= 514.8 THEN 2 WHEN cabine_id IN ('cabine-001','cabine-002','cabine-003','cabine-004','cabine-005','cabine-006','cabine-007','cabine-008','cabine-009','cabine-010','cabine-011','cabine-012') AND tipo='temperatura' AND valor >= 70 THEN 1 WHEN cabine_id IN ('cabine-001','cabine-002','cabine-003','cabine-004','cabine-005','cabine-006','cabine-007','cabine-008','cabine-009','cabine-010','cabine-011','cabine-012') AND tipo='corrente' AND valor >= 455.4 THEN 1 WHEN (cabine_id IN ('cabine-001','cabine-002','cabine-003','cabine-004','cabine-005','cabine-006','cabine-007','cabine-008','cabine-009','cabine-010','cabine-011','cabine-012') AND tipo='temperatura') OR (cabine_id IN ('cabine-001','cabine-002','cabine-003','cabine-004','cabine-005','cabine-006','cabine-007','cabine-008','cabine-009','cabine-010','cabine-011','cabine-012') AND tipo='corrente') THEN 0 ELSE -2 END severity,\n AVG(valor) OVER (PARTITION BY cabine_id,tipo,fase ORDER BY ts RANGE BETWEEN 10 PRECEDING AND 1 PRECEDING) baseline,\n MAX(CASE WHEN tipo='temperatura' THEN valor END) OVER (PARTITION BY cabine_id,fase ORDER BY ts RANGE BETWEEN 5 PRECEDING AND CURRENT ROW) temp_recent,\n LAG(ts) OVER w prev_ts,LEAD(ts) OVER w next_ts,\n LEAD(valor) OVER w next_val,\n ROW_NUMBER() OVER (PARTITION BY cabine_id,tipo,fase ORDER BY ts DESC,event_id DESC) rn\n FROM limits WINDOW w AS (PARTITION BY cabine_id,tipo,fase ORDER BY ts,event_id)\n),\nflags AS (\n SELECT *,LAG(severity) OVER (PARTITION BY cabine_id,tipo,fase ORDER BY ts,event_id) prev_severity,\n CASE WHEN next_val IS NOT NULL AND valor IS NOT NULL AND next_ts-ts<=5\n THEN GREATEST(0,LEAST(next_ts,UNIX_TIMESTAMP(LEAST(FROM_UNIXTIME(${__to}/1000.0), UTC_TIMESTAMP(3))))-GREATEST(ts,UNIX_TIMESTAMP(FROM_UNIXTIME(${__from}/1000.0)))) ELSE 0 END dt\n FROM levels\n),\nlatest AS (SELECT * FROM levels WHERE rn=1 AND coletado_em>=FROM_UNIXTIME(${__from}/1000.0))\n,\nwide AS (\n SELECT tipo,ts,MAX(valor) valor,MAX(ideal) ideal,MAX(lim3) lim3,\n CASE WHEN COUNT(valor)=3 THEN AVG(valor) END mean_value\n FROM levels GROUP BY tipo,ts\n),\nwide_next AS (\n SELECT *,LEAD(ts) OVER w next_ts,LEAD(valor) OVER w next_val FROM wide WINDOW w AS (PARTITION BY tipo ORDER BY ts)\n),\nwide_time AS (\n SELECT *,CASE WHEN next_val IS NOT NULL AND valor IS NOT NULL AND next_ts-ts<=5\n THEN GREATEST(0,LEAST(next_ts,UNIX_TIMESTAMP(LEAST(FROM_UNIXTIME(${__to}/1000.0), UTC_TIMESTAMP(3))))-GREATEST(ts,UNIX_TIMESTAMP(FROM_UNIXTIME(${__from}/1000.0)))) ELSE 0 END dt\n FROM wide_next\n),\nnow_values AS (\n SELECT MAX(CASE WHEN tipo='temperatura' THEN valor END) temperatura,\n MAX(CASE WHEN tipo='corrente' THEN valor END) corrente,\n MAX(CASE WHEN tipo=${metrica:sqlstring} THEN valor END) valor_metrica,\n MAX(CASE WHEN tipo=${metrica:sqlstring} THEN ideal END) ideal_metrica,\n MAX(CASE WHEN tipo='corrente' AND fase='A' THEN valor END) corrente_a,\n MAX(CASE WHEN tipo='corrente' AND fase='B' THEN valor END) corrente_b,\n MAX(CASE WHEN tipo='corrente' AND fase='C' THEN valor END) corrente_c,\n MAX(CASE WHEN tipo='temperatura' AND fase='A' THEN valor END) temperatura_a,\n MAX(CASE WHEN tipo='temperatura' AND fase='B' THEN valor END) temperatura_b,\n MAX(CASE WHEN tipo='temperatura' AND fase='C' THEN valor END) temperatura_c,\n MAX(CASE WHEN tipo='corrente' AND fase='A' THEN UNIX_TIMESTAMP(LEAST(FROM_UNIXTIME(${__to}/1000.0), UTC_TIMESTAMP(3)))-ts END) idade_a,\n MAX(CASE WHEN tipo='corrente' AND fase='B' THEN UNIX_TIMESTAMP(LEAST(FROM_UNIXTIME(${__to}/1000.0), UTC_TIMESTAMP(3)))-ts END) idade_b,\n MAX(CASE WHEN tipo='corrente' AND fase='C' THEN UNIX_TIMESTAMP(LEAST(FROM_UNIXTIME(${__to}/1000.0), UTC_TIMESTAMP(3)))-ts END) idade_c,\n MAX(CASE WHEN tipo=${sensor:sqlstring} AND fase=${fase:sqlstring} THEN valor END) sensor_valor,\n MAX(CASE WHEN tipo=${sensor:sqlstring} AND fase=${fase:sqlstring} THEN UNIX_TIMESTAMP(LEAST(FROM_UNIXTIME(${__to}/1000.0), UTC_TIMESTAMP(3)))-ts END) sensor_idade,\n MAX(CASE WHEN tipo=${sensor:sqlstring} AND fase=${fase:sqlstring} THEN severity END) sensor_severity,\n CASE WHEN COUNT(valor)<6 OR MAX(UNIX_TIMESTAMP(LEAST(FROM_UNIXTIME(${__to}/1000.0), UTC_TIMESTAMP(3)))-ts)>60 THEN -1 WHEN MAX(severity)<=0 AND MIN(severity)=-2 THEN -2 ELSE MAX(severity) END estado,\n CASE WHEN COUNT(CASE WHEN tipo='corrente' THEN valor END)=3 THEN AVG(CASE WHEN tipo='corrente' THEN valor END) END media_fases\n FROM latest\n),\ndurations AS (\n SELECT SUM(CASE WHEN tipo=${metrica:sqlstring} AND valor>ideal THEN dt ELSE 0 END) tempo_desvio,\n SUM(CASE WHEN tipo=${metrica:sqlstring} AND valor>=lim3 THEN dt ELSE 0 END) tempo_critico\n FROM wide_time WHERE ts>=UNIX_TIMESTAMP(FROM_UNIXTIME(${__from}/1000.0))-5\n),\nload_stats AS (\n SELECT MAX(CASE WHEN ts>=UNIX_TIMESTAMP(LEAST(FROM_UNIXTIME(${__to}/1000.0), UTC_TIMESTAMP(3)))-86400 THEN mean_value END) pico,AVG(mean_value) padrao FROM wide_time\n WHERE tipo='corrente' AND ts>=UNIX_TIMESTAMP(FROM_UNIXTIME(${__from}/1000.0))\n),\npeak_stats AS (\n SELECT SUM(CASE WHEN w.mean_value>=l.pico*0.95 THEN w.dt ELSE 0 END) duracao_pico,\n MIN(CASE WHEN w.mean_value=l.pico THEN w.ts END) pico_ts\n FROM wide_time w CROSS JOIN load_stats l WHERE w.tipo='corrente' AND w.ts>=GREATEST(UNIX_TIMESTAMP(FROM_UNIXTIME(${__from}/1000.0)),UNIX_TIMESTAMP(LEAST(FROM_UNIXTIME(${__to}/1000.0), UTC_TIMESTAMP(3)))-86400)\n),\ntrend AS (\n SELECT (MAX(CASE WHEN rn=1 THEN valor END)-AVG(CASE WHEN ts BETWEEN UNIX_TIMESTAMP(LEAST(FROM_UNIXTIME(${__to}/1000.0), UTC_TIMESTAMP(3)))-65 AND UNIX_TIMESTAMP(LEAST(FROM_UNIXTIME(${__to}/1000.0), UTC_TIMESTAMP(3)))-55 THEN valor END)) taxa\n FROM (SELECT *,ROW_NUMBER() OVER (ORDER BY ts DESC) rn FROM wide WHERE tipo='temperatura') x\n),\nstuck AS (\n SELECT tipo,fase,CASE WHEN COUNT(valor)>=250 AND MAX(ts)-MIN(ts)>=300-5 AND MAX(valor)=MIN(valor) THEN 1 ELSE 0 END travado\n FROM levels WHERE ts>=UNIX_TIMESTAMP(LEAST(FROM_UNIXTIME(${__to}/1000.0), UTC_TIMESTAMP(3)))-300 GROUP BY tipo,fase\n)\nSELECT n.*,d.*,l.*,CASE WHEN ${sensor:sqlstring}='temperatura' THEN 120 ELSE 600 END sensor_max,\n CASE WHEN ${sensor:sqlstring}='temperatura' THEN 'celsius' ELSE 'amp' END sensor_unit,p.duracao_pico,FROM_UNIXTIME(p.pico_ts) pico_hora,\n n.valor_metrica-n.ideal_metrica desvio_atual,\n (CASE ${cabine:sqlstring} WHEN 'cabine-001' THEN 90.0 WHEN 'cabine-002' THEN 90.0 WHEN 'cabine-003' THEN 90.0 WHEN 'cabine-004' THEN 90.0 WHEN 'cabine-005' THEN 90.0 WHEN 'cabine-006' THEN 90.0 WHEN 'cabine-007' THEN 90.0 WHEN 'cabine-008' THEN 90.0 WHEN 'cabine-009' THEN 90.0 WHEN 'cabine-010' THEN 90.0 WHEN 'cabine-011' THEN 90.0 WHEN 'cabine-012' THEN 90.0 END)-n.temperatura margem,\n CASE WHEN n.temperatura IS NULL THEN NULL ELSE t.taxa END taxa,\n CASE WHEN t.taxa>0.05 THEN 'Alta' WHEN t.taxa< -0.05 THEN 'Queda' WHEN t.taxa IS NOT NULL THEN 'Estável' END tendencia,\n 100*GREATEST(ABS(n.corrente_a-n.media_fases),ABS(n.corrente_b-n.media_fases),ABS(n.corrente_c-n.media_fases))/NULLIF(n.media_fases,0) desequilibrio,\n CASE WHEN n.media_fases IS NULL OR n.media_fases=0 THEN NULL WHEN 100*GREATEST(ABS(n.corrente_a-n.media_fases),ABS(n.corrente_b-n.media_fases),ABS(n.corrente_c-n.media_fases))/NULLIF(n.media_fases,0)>=20 THEN 'CRÍTICO' WHEN 100*GREATEST(ABS(n.corrente_a-n.media_fases),ABS(n.corrente_b-n.media_fases),ABS(n.corrente_c-n.media_fases))/NULLIF(n.media_fases,0)>=10 THEN 'MODERADO' WHEN 100*GREATEST(ABS(n.corrente_a-n.media_fases),ABS(n.corrente_b-n.media_fases),ABS(n.corrente_c-n.media_fases))/NULLIF(n.media_fases,0)>5 THEN 'ATENÇÃO' ELSE 'NORMAL' END desequilibrio_status,\n n.corrente_a-n.media_fases delta_a,n.corrente_b-n.media_fases delta_b,n.corrente_c-n.media_fases delta_c,\n 100*(n.corrente_a-n.media_fases)/NULLIF(n.media_fases,0) delta_pct_a,\n 100*(n.corrente_b-n.media_fases)/NULLIF(n.media_fases,0) delta_pct_b,\n 100*(n.corrente_c-n.media_fases)/NULLIF(n.media_fases,0) delta_pct_c,\n CASE WHEN n.media_fases IS NULL THEN NULL WHEN n.corrente_a>=GREATEST(n.corrente_b,n.corrente_c) THEN 'R (A)' WHEN n.corrente_b>=n.corrente_c THEN 'S (B)' ELSE 'T (C)' END maior_fase,\n CASE WHEN n.sensor_valor IS NULL THEN 'Sem dados' WHEN n.sensor_idade>=60 THEN 'Sem atualização' WHEN n.sensor_idade>=15 THEN 'Atrasado'\n WHEN (SELECT travado FROM stuck WHERE tipo=${sensor:sqlstring} AND fase=${fase:sqlstring})=1 THEN 'Valor constante ≥5 min' ELSE 'Atualizando' END sensor_estado\n,\nCASE WHEN n.corrente_a IS NULL THEN 'Sem dados' WHEN n.idade_a>=60 THEN 'Sem atualização' WHEN n.idade_a>=15 THEN 'Atrasado' WHEN (SELECT travado FROM stuck WHERE tipo='corrente' AND fase='A')=1 THEN 'Constante ≥5 min' ELSE 'Atualizando' END saude_a,\nCASE WHEN n.corrente_b IS NULL THEN 'Sem dados' WHEN n.idade_b>=60 THEN 'Sem atualização' WHEN n.idade_b>=15 THEN 'Atrasado' WHEN (SELECT travado FROM stuck WHERE tipo='corrente' AND fase='B')=1 THEN 'Constante ≥5 min' ELSE 'Atualizando' END saude_b,\nCASE WHEN n.corrente_c IS NULL THEN 'Sem dados' WHEN n.idade_c>=60 THEN 'Sem atualização' WHEN n.idade_c>=15 THEN 'Atrasado' WHEN (SELECT travado FROM stuck WHERE tipo='corrente' AND fase='C')=1 THEN 'Constante ≥5 min' ELSE 'Atualizando' END saude_c\nFROM now_values n CROSS JOIN durations d CROSS JOIN load_stats l CROSS JOIN peak_stats p CROSS JOIN trend t\n) bounded_query",
           "format": "table",
           "editorMode": "code",
           "rawQuery": true
@@ -128,7 +144,7 @@
           "noValue": "Sem dados",
           "color": {
             "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "blue"
           },
           "mappings": []
         },
@@ -202,6 +218,10 @@
                       "3": {
                         "text": "Crítico",
                         "color": "red"
+                      },
+                      "-2": {
+                        "text": "Cobertura parcial de regras",
+                        "color": "gray"
                       }
                     }
                   }
@@ -219,7 +239,7 @@
           "fields": "/.*/",
           "values": false
         },
-        "colorMode": "value",
+        "colorMode": "background",
         "graphMode": "none",
         "textMode": "value",
         "justifyMode": "center",
@@ -254,11 +274,11 @@
     },
     {
       "id": 2,
-      "title": "Temperatura · maior fase · ideal 60 °C",
+      "title": "Temperatura máxima entre fases",
       "type": "bargauge",
       "gridPos": {
         "x": 4,
-        "y": 0,
+        "y": 3,
         "w": 10,
         "h": 3
       },
@@ -297,15 +317,15 @@
                 "color": "green"
               },
               {
-                "value": 70,
+                "value": 70.0,
                 "color": "yellow"
               },
               {
-                "value": 80,
+                "value": 80.0,
                 "color": "orange"
               },
               {
-                "value": 90,
+                "value": 90.0,
                 "color": "red"
               }
             ]
@@ -354,11 +374,11 @@
     },
     {
       "id": 3,
-      "title": "Corrente · maior fase · ideal 396 A",
+      "title": "Corrente máxima entre fases",
       "type": "bargauge",
       "gridPos": {
         "x": 14,
-        "y": 0,
+        "y": 3,
         "w": 10,
         "h": 3
       },
@@ -401,11 +421,11 @@
                 "color": "yellow"
               },
               {
-                "value": 514.8000000000001,
+                "value": 514.8,
                 "color": "orange"
               },
               {
-                "value": 574.1999999999999,
+                "value": 574.2,
                 "color": "red"
               }
             ]
@@ -454,11 +474,11 @@
     },
     {
       "id": 4,
-      "title": "Tempo acima do ideal · ${metrica:text}",
+      "title": "Tempo acima da referência técnica · ${metrica:text}",
       "type": "stat",
       "gridPos": {
         "x": 0,
-        "y": 3,
+        "y": 6,
         "w": 4,
         "h": 4
       },
@@ -484,10 +504,22 @@
           "decimals": 0,
           "noValue": "Sem dados",
           "color": {
-            "mode": "fixed",
-            "fixedColor": "#1264F5"
+            "mode": "thresholds"
           },
-          "mappings": []
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "blue"
+              },
+              {
+                "value": 1e-06,
+                "color": "yellow"
+              }
+            ]
+          }
         },
         "overrides": []
       },
@@ -534,11 +566,11 @@
     },
     {
       "id": 13,
-      "title": "Desvio atual · ${metrica:text} (°C / A)",
+      "title": "Diferença para a referência · ${metrica:text}",
       "type": "stat",
       "gridPos": {
         "x": 4,
-        "y": 3,
+        "y": 6,
         "w": 4,
         "h": 4
       },
@@ -614,11 +646,11 @@
     },
     {
       "id": 14,
-      "title": "Tempo em crítico · ${metrica:text}",
+      "title": "Tempo na faixa crítica ELT · ${metrica:text}",
       "type": "stat",
       "gridPos": {
         "x": 8,
-        "y": 3,
+        "y": 6,
         "w": 4,
         "h": 4
       },
@@ -644,10 +676,22 @@
           "decimals": 0,
           "noValue": "Sem dados",
           "color": {
-            "mode": "fixed",
-            "fixedColor": "red"
+            "mode": "thresholds"
           },
-          "mappings": []
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "blue"
+              },
+              {
+                "value": 1e-06,
+                "color": "red"
+              }
+            ]
+          }
         },
         "overrides": []
       },
@@ -694,11 +738,11 @@
     },
     {
       "id": 5,
-      "title": "Margem até 90 °C",
+      "title": "Margem até o crítico ELT · °C",
       "type": "stat",
       "gridPos": {
         "x": 12,
-        "y": 3,
+        "y": 6,
         "w": 4,
         "h": 4
       },
@@ -735,8 +779,8 @@
                 "color": "red"
               },
               {
-                "value": 0,
-                "color": "green"
+                "value": 1e-06,
+                "color": "blue"
               }
             ]
           }
@@ -790,7 +834,7 @@
       "type": "stat",
       "gridPos": {
         "x": 16,
-        "y": 3,
+        "y": 6,
         "w": 4,
         "h": 4
       },
@@ -870,7 +914,7 @@
       "type": "stat",
       "gridPos": {
         "x": 20,
-        "y": 3,
+        "y": 6,
         "w": 4,
         "h": 4
       },
@@ -946,13 +990,13 @@
     },
     {
       "id": 6,
-      "title": "Corrente e temperatura por fase",
+      "title": "Corrente por fase",
       "type": "timeseries",
       "gridPos": {
         "x": 0,
-        "y": 7,
-        "w": 16,
-        "h": 11
+        "y": 10,
+        "w": 8,
+        "h": 9
       },
       "description": "Regras: REGRAS-DASHBOARDS.md",
       "datasource": {
@@ -966,7 +1010,7 @@
             "type": "mysql",
             "uid": "eletrometry-mysql"
           },
-          "rawSql": "SELECT /*+ MAX_EXECUTION_TIME(15000) */ * FROM (SELECT $__timeGroupAlias(coletado_em,'$__interval',NULL),\n AVG(CASE WHEN tipo='corrente' AND qualidade_a='ok' THEN fase_a END) `Corr A`,\n AVG(CASE WHEN tipo='corrente' AND qualidade_b='ok' THEN fase_b END) `Corr B`,\n AVG(CASE WHEN tipo='corrente' AND qualidade_c='ok' THEN fase_c END) `Corr C`,\n AVG(CASE WHEN tipo='temperatura' AND qualidade_a='ok' THEN fase_a END) `Temp A`,\n AVG(CASE WHEN tipo='temperatura' AND qualidade_b='ok' THEN fase_b END) `Temp B`,\n AVG(CASE WHEN tipo='temperatura' AND qualidade_c='ok' THEN fase_c END) `Temp C`\n FROM leituras WHERE cabine_id = ${cabine:sqlstring} AND $__timeFilter(coletado_em) GROUP BY 1 ORDER BY 1) bounded_query ORDER BY `time`",
+          "rawSql": "SELECT /*+ MAX_EXECUTION_TIME(15000) */ * FROM (SELECT $__timeGroupAlias(coletado_em,'$__interval',NULL), AVG(CASE WHEN qualidade_a='ok' THEN fase_a END) `Fase R`, AVG(CASE WHEN qualidade_b='ok' THEN fase_b END) `Fase S`, AVG(CASE WHEN qualidade_c='ok' THEN fase_c END) `Fase T` FROM leituras WHERE cabine_id = ${cabine:sqlstring} AND tipo='corrente' AND $__timeFilter(coletado_em) GROUP BY 1 ORDER BY 1) bounded_query ORDER BY `time`",
           "format": "time_series",
           "editorMode": "code",
           "rawQuery": true
@@ -997,36 +1041,14 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Temp A"
+              "options": "Fase R"
             },
             "properties": [
-              {
-                "id": "unit",
-                "value": "celsius"
-              },
               {
                 "id": "color",
                 "value": {
                   "mode": "fixed",
-                  "fixedColor": "#FF9800"
-                }
-              },
-              {
-                "id": "custom.axisPlacement",
-                "value": "right"
-              },
-              {
-                "id": "custom.axisLabel",
-                "value": "Temperatura (°C)"
-              },
-              {
-                "id": "custom.lineStyle",
-                "value": {
-                  "fill": "solid",
-                  "dash": [
-                    8,
-                    5
-                  ]
+                  "fixedColor": "#478EDA"
                 }
               }
             ]
@@ -1034,36 +1056,14 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Corr A"
+              "options": "Fase S"
             },
             "properties": [
-              {
-                "id": "unit",
-                "value": "amp"
-              },
               {
                 "id": "color",
                 "value": {
                   "mode": "fixed",
-                  "fixedColor": "#FF9800"
-                }
-              },
-              {
-                "id": "custom.axisPlacement",
-                "value": "left"
-              },
-              {
-                "id": "custom.axisLabel",
-                "value": "Corrente (A)"
-              },
-              {
-                "id": "custom.lineStyle",
-                "value": {
-                  "fill": "dash",
-                  "dash": [
-                    8,
-                    5
-                  ]
+                  "fixedColor": "#E5A846"
                 }
               }
             ]
@@ -1071,147 +1071,14 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Temp B"
+              "options": "Fase T"
             },
             "properties": [
-              {
-                "id": "unit",
-                "value": "celsius"
-              },
               {
                 "id": "color",
                 "value": {
                   "mode": "fixed",
-                  "fixedColor": "#3486FF"
-                }
-              },
-              {
-                "id": "custom.axisPlacement",
-                "value": "right"
-              },
-              {
-                "id": "custom.axisLabel",
-                "value": "Temperatura (°C)"
-              },
-              {
-                "id": "custom.lineStyle",
-                "value": {
-                  "fill": "solid",
-                  "dash": [
-                    8,
-                    5
-                  ]
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Corr B"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "amp"
-              },
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#3486FF"
-                }
-              },
-              {
-                "id": "custom.axisPlacement",
-                "value": "left"
-              },
-              {
-                "id": "custom.axisLabel",
-                "value": "Corrente (A)"
-              },
-              {
-                "id": "custom.lineStyle",
-                "value": {
-                  "fill": "dash",
-                  "dash": [
-                    8,
-                    5
-                  ]
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Temp C"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "celsius"
-              },
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#9865FF"
-                }
-              },
-              {
-                "id": "custom.axisPlacement",
-                "value": "right"
-              },
-              {
-                "id": "custom.axisLabel",
-                "value": "Temperatura (°C)"
-              },
-              {
-                "id": "custom.lineStyle",
-                "value": {
-                  "fill": "solid",
-                  "dash": [
-                    8,
-                    5
-                  ]
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Corr C"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "amp"
-              },
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#9865FF"
-                }
-              },
-              {
-                "id": "custom.axisPlacement",
-                "value": "left"
-              },
-              {
-                "id": "custom.axisLabel",
-                "value": "Corrente (A)"
-              },
-              {
-                "id": "custom.lineStyle",
-                "value": {
-                  "fill": "dash",
-                  "dash": [
-                    8,
-                    5
-                  ]
+                  "fixedColor": "#A386D2"
                 }
               }
             ]
@@ -1239,9 +1106,9 @@
       "type": "timeseries",
       "gridPos": {
         "x": 16,
-        "y": 7,
+        "y": 10,
         "w": 8,
-        "h": 8
+        "h": 9
       },
       "description": "Regras: REGRAS-DASHBOARDS.md",
       "datasource": {
@@ -1334,10 +1201,10 @@
       "title": "Referências de carregamento",
       "type": "stat",
       "gridPos": {
-        "x": 16,
-        "y": 15,
-        "w": 8,
-        "h": 5
+        "x": 0,
+        "y": 19,
+        "w": 24,
+        "h": 4
       },
       "description": "Regras: REGRAS-DASHBOARDS.md",
       "datasource": {
@@ -1362,7 +1229,7 @@
           "noValue": "Sem dados",
           "color": {
             "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "blue"
           },
           "mappings": []
         },
@@ -1522,7 +1389,7 @@
       "type": "stat",
       "gridPos": {
         "x": 0,
-        "y": 20,
+        "y": 27,
         "w": 6,
         "h": 5
       },
@@ -1549,7 +1416,7 @@
           "noValue": "Sem dados",
           "color": {
             "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "blue"
           },
           "mappings": []
         },
@@ -1683,7 +1550,7 @@
       "type": "stat",
       "gridPos": {
         "x": 6,
-        "y": 20,
+        "y": 27,
         "w": 6,
         "h": 5
       },
@@ -1710,7 +1577,7 @@
           "noValue": "Sem dados",
           "color": {
             "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "blue"
           },
           "mappings": []
         },
@@ -1840,7 +1707,7 @@
       "type": "stat",
       "gridPos": {
         "x": 12,
-        "y": 20,
+        "y": 27,
         "w": 6,
         "h": 5
       },
@@ -1867,7 +1734,7 @@
           "noValue": "Sem dados",
           "color": {
             "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "blue"
           },
           "mappings": []
         },
@@ -1997,7 +1864,7 @@
       "type": "stat",
       "gridPos": {
         "x": 18,
-        "y": 20,
+        "y": 27,
         "w": 6,
         "h": 5
       },
@@ -2024,7 +1891,7 @@
           "noValue": "Sem dados",
           "color": {
             "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "blue"
           },
           "mappings": []
         },
@@ -2154,7 +2021,7 @@
       "type": "stat",
       "gridPos": {
         "x": 0,
-        "y": 25,
+        "y": 32,
         "w": 8,
         "h": 5
       },
@@ -2181,7 +2048,7 @@
           "noValue": "Sem dados",
           "color": {
             "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "blue"
           },
           "mappings": []
         },
@@ -2289,7 +2156,7 @@
       "type": "stat",
       "gridPos": {
         "x": 8,
-        "y": 25,
+        "y": 32,
         "w": 4,
         "h": 5
       },
@@ -2316,7 +2183,7 @@
           "noValue": "Sem dados",
           "color": {
             "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "blue"
           },
           "mappings": []
         },
@@ -2382,11 +2249,11 @@
     },
     {
       "id": 17,
-      "title": "Faixa da leitura selecionada",
+      "title": "Faixa instantânea do sensor",
       "type": "stat",
       "gridPos": {
         "x": 12,
-        "y": 25,
+        "y": 32,
         "w": 4,
         "h": 5
       },
@@ -2413,7 +2280,7 @@
           "noValue": "Sem dados",
           "color": {
             "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "blue"
           },
           "mappings": []
         },
@@ -2487,6 +2354,10 @@
                       "3": {
                         "text": "Crítico",
                         "color": "red"
+                      },
+                      "-2": {
+                        "text": "Cobertura parcial de regras",
+                        "color": "gray"
                       }
                     }
                   }
@@ -2504,7 +2375,7 @@
           "fields": "/.*/",
           "values": false
         },
-        "colorMode": "value",
+        "colorMode": "background",
         "graphMode": "none",
         "textMode": "value",
         "justifyMode": "center",
@@ -2543,7 +2414,7 @@
       "type": "stat",
       "gridPos": {
         "x": 16,
-        "y": 25,
+        "y": 32,
         "w": 8,
         "h": 5
       },
@@ -2570,7 +2441,7 @@
           "noValue": "Sem dados",
           "color": {
             "mode": "fixed",
-            "fixedColor": "text"
+            "fixedColor": "blue"
           },
           "mappings": []
         },
@@ -2657,6 +2528,118 @@
           }
         }
       ]
+    },
+    {
+      "id": 36,
+      "title": "Temperatura por fase",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 8,
+        "y": 10,
+        "w": 8,
+        "h": 9
+      },
+      "description": "Regras: REGRAS-DASHBOARDS.md",
+      "datasource": {
+        "type": "mysql",
+        "uid": "eletrometry-mysql"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "mysql",
+            "uid": "eletrometry-mysql"
+          },
+          "rawSql": "SELECT /*+ MAX_EXECUTION_TIME(15000) */ * FROM (SELECT $__timeGroupAlias(coletado_em,'$__interval',NULL), AVG(CASE WHEN qualidade_a='ok' THEN fase_a END) `Fase R`, AVG(CASE WHEN qualidade_b='ok' THEN fase_b END) `Fase S`, AVG(CASE WHEN qualidade_c='ok' THEN fase_c END) `Fase T` FROM leituras WHERE cabine_id = ${cabine:sqlstring} AND tipo='temperatura' AND $__timeFilter(coletado_em) GROUP BY 1 ORDER BY 1) bounded_query ORDER BY `time`",
+          "format": "time_series",
+          "editorMode": "code",
+          "rawQuery": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "celsius",
+          "decimals": 1,
+          "noValue": "Sem dados",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#FF9800"
+          },
+          "mappings": [],
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "spanNulls": false,
+            "showPoints": "auto",
+            "pointSize": 4,
+            "axisBorderShow": false,
+            "axisCenteredZero": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Fase R"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#478EDA"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Fase S"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#E5A846"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Fase T"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#A386D2"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "pluginVersion": "12.2.0",
+      "maxDataPoints": 700,
+      "interval": "1s"
     }
   ],
   "templating": {
@@ -2669,8 +2652,8 @@
           "type": "mysql",
           "uid": "eletrometry-mysql"
         },
-        "query": "SELECT cabine_id AS __text,cabine_id AS __value FROM (SELECT 'cabine-001' AS cabine_id UNION SELECT 'cabine-002' AS cabine_id UNION SELECT 'cabine-003' AS cabine_id UNION SELECT DISTINCT cabine_id FROM leituras) c ORDER BY cabine_id",
-        "definition": "SELECT cabine_id AS __text,cabine_id AS __value FROM (SELECT 'cabine-001' AS cabine_id UNION SELECT 'cabine-002' AS cabine_id UNION SELECT 'cabine-003' AS cabine_id UNION SELECT DISTINCT cabine_id FROM leituras) c ORDER BY cabine_id",
+        "query": "SELECT cabine_id AS __text,cabine_id AS __value FROM (SELECT 'cabine-001' AS cabine_id UNION SELECT 'cabine-002' AS cabine_id UNION SELECT 'cabine-003' AS cabine_id UNION SELECT 'cabine-004' AS cabine_id UNION SELECT 'cabine-005' AS cabine_id UNION SELECT 'cabine-006' AS cabine_id UNION SELECT 'cabine-007' AS cabine_id UNION SELECT 'cabine-008' AS cabine_id UNION SELECT 'cabine-009' AS cabine_id UNION SELECT 'cabine-010' AS cabine_id UNION SELECT 'cabine-011' AS cabine_id UNION SELECT 'cabine-012' AS cabine_id UNION SELECT DISTINCT cabine_id FROM leituras) c ORDER BY cabine_id",
+        "definition": "SELECT cabine_id AS __text,cabine_id AS __value FROM (SELECT 'cabine-001' AS cabine_id UNION SELECT 'cabine-002' AS cabine_id UNION SELECT 'cabine-003' AS cabine_id UNION SELECT 'cabine-004' AS cabine_id UNION SELECT 'cabine-005' AS cabine_id UNION SELECT 'cabine-006' AS cabine_id UNION SELECT 'cabine-007' AS cabine_id UNION SELECT 'cabine-008' AS cabine_id UNION SELECT 'cabine-009' AS cabine_id UNION SELECT 'cabine-010' AS cabine_id UNION SELECT 'cabine-011' AS cabine_id UNION SELECT 'cabine-012' AS cabine_id UNION SELECT DISTINCT cabine_id FROM leituras) c ORDER BY cabine_id",
         "refresh": 1,
         "multi": false,
         "includeAll": false,

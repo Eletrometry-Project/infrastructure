@@ -14,3 +14,5 @@ print('observability-bundle.tar.gz pronto')
 # lab.ps1 dashboards usa diretamente os JSONs e o instalador em texto.
 
 runpy.run_path(str(root/'scripts/build_panel_bootstrap.py'),run_name='__main__')
+
+runpy.run_path(str(root/'scripts/build_portal_queries.py'),run_name='__main__')

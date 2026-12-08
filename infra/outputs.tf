@@ -21,6 +21,7 @@ output "lab" {
     frontend_private_ip       = aws_instance.frontend.private_ip
     frontend_public_ip        = aws_eip.frontend.public_ip
     grafana_private_ip        = aws_instance.observability.private_ip
+    portal_reader_parameter   = aws_ssm_parameter.portal_reader.name
     portal_url                = "https://${aws_eip.frontend.public_ip}"
     generated_key             = local.generate_ssh_key
     iot_sqs_role_arn          = local.iot_sqs_role_arn

@@ -1,4 +1,5 @@
 // Portal do laboratório. HTTPS na EC2 e loopback no desenvolvimento.
+import {readBoard,databaseConfigured} from './telemetry.mjs';
 import http from 'node:http';
 import https from 'node:https';
 import {isIP} from 'node:net';
@@ -28,7 +29,7 @@ const upstream=process.env.GRAFANA_URL?new URL(process.env.GRAFANA_URL):null;
 if(upstream&&(!['http:','https:'].includes(upstream.protocol)||upstream.username||upstream.password||upstream.pathname!=='/'||upstream.search||upstream.hash))throw Error('GRAFANA_URL deve ser a origem HTTP(S) do Grafana.');
 const port=Number(process.env.PORT||4173),sha=s=>createHash('sha256').update(s).digest('hex');
 const origin=process.env.PORTAL_ORIGIN ? new URL(process.env.PORTAL_ORIGIN) : null;
-if(origin && (origin.protocol!=='https:' || !isIP(origin.hostname) || origin.pathname!=='/' || origin.search || origin.hash || origin.username || origin.password || !upstream))throw Error('Configure PORTAL_ORIGIN=https://IP e GRAFANA_URL.');
+if(origin && (origin.protocol!=='https:' || !isIP(origin.hostname) || origin.pathname!=='/' || origin.search || origin.hash || origin.username || origin.password))throw Error('Configure PORTAL_ORIGIN=https://IP.');
 const canonical=process.env.GRAFANA_CANONICAL_URL?new URL(process.env.GRAFANA_CANONICAL_URL).origin:null;
 const secureCookie=origin?'; Secure':'';
 const budget=new Map();function limit(key,n){let now=Date.now(),b=budget.get(key);if(!b||b.t<now){b={t:now+60000,n:0};budget.set(key,b)}if(++b.n>n)fail(429,'Muitas tentativas. Aguarde um minuto.')}
@@ -50,7 +51,7 @@ async function gf(req,path,opts={}){if(!upstream)fail(503,'Configure GRAFANA_URL
 
 const json=(res,data,status=200)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(data))};
 async function snapshot(req,search){
- const periods={'10m':600,'1h':3600,'24h':86400,'7d':604800,'30d':2592000,'90d':7776000};let seconds=periods[search.get('range')]||600;
+ const periods={'10m':600,'1h':3600,'24h':86400,'7d':604800,'30d':2592000,'90d':7776000,'180d':15552000};let seconds=periods[search.get('range')]||600;
  // Use the provisioned priority table, under the current Grafana reader session.
  const meta=await gf(req,'/api/dashboards/uid/eletrometry-visao-geral');if(!meta.ok)fail(meta.status,'Entre no Grafana para ler as prioridades.');let dash=await meta.json(),t=dash.dashboard?.panels.find(p=>p.id===5)?.targets[0];if(!t?.rawSql)fail(409,'Instale a revisão das cinco dashboards.');
  let end=Date.now(),start=end-seconds*1000,rawSql=t.rawSql.replaceAll('${__from}',String(start)).replaceAll('${__to}',String(end));
@@ -62,7 +63,13 @@ async function serve(req,res){
  const u=new URL(req.url,'http://'+host),path=u.pathname;
  if(path.startsWith('/portal-api/')){
   let op=path.slice('/portal-api/'.length);
-  if(req.method==='GET'&&op==='config')return json(res,{portal:true,grafana:!!upstream,aws:!!origin,user:current(req)});
+  if(req.method==='GET'&&op==='config')return json(res,{portal:true,telemetry:databaseConfigured,grafana:!!upstream,aws:!!origin,user:current(req)});
+  if(req.method==='GET'&&op.startsWith('boards/')){
+   const actor=current(req),view=op.slice(7);
+   if(!actor)fail(401,'Entre para ver a telemetria.');
+   if(!allowed(actor.role,view))fail(403,'Visão indisponível para este perfil.');
+   return json(res,await readBoard(view,u.searchParams));
+  }
   if(req.method==='GET'&&(op.startsWith('view/')||op==='snapshot')){
    const user=current(req);if(!user)fail(401,'Entre para acessar as dashboards.');
    if(op.startsWith('view/')){if(!allowed(user.role,op.slice(5)))fail(403,'Esta visão é exclusiva do gestor.');return json(res,{ok:true})}

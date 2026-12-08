@@ -60,7 +60,7 @@ Zero alertas não comprova cobertura de telemetria. A ausência deve ser investi
 
 Contagens de eventos totais, críticos, moderados e em atenção; curvas por fase; distribuição por hora de confirmação; tabela filtrável de até 500 ocorrências. A tabela informa tipo, fase, máximo, unidade, início observado, confirmação e última leitura. Não existem registros de reconhecimento ou reparo.
 
-O evento é definido por cabine + tipo + fase. Elevações de severidade dentro do mesmo evento não geram nova ocorrência; a classificação final é a maior observada. O gráfico horário considera confirmações dentro do período, enquanto os KPIs também podem incluir eventos confirmados antes e ainda observados no intervalo. Isso pode produzir totais diferentes.
+Nesta versão, cada episódio agrupa intervalos confirmados que se sobrepõem, inclusive quando compartilham uma ponta, na mesma cabine, grandeza e fase. A classe é o maior nível confirmado. O horário é o da primeira confirmação. A janela selecionada limita as leituras usadas pelo transpilador. O total do histórico e a soma das classes por hora devem coincidir para uma janela idêntica. O resumo do analista conserva as confirmações individuais na lista técnica.
 
 ## 4. Gestor — visão da planta
 

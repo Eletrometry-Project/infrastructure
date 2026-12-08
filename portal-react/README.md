@@ -1,3 +1,5 @@
+O portal da EC2 usa React, Recharts e a API de leitura do MySQL. Consulte [a implantação e a validação das cinco telas](../PORTAL-TELEMETRIA.md).
+
 # Portal Eletrometry
 O console tem duas dashboards de analista e três de gestor. Analistas acessam o resumo operacional e a investigação por cabine. Gestores acessam as cinco, incluindo o panorama da planta, histórico e tendências. A página de apresentação continua pública dentro da audiência do site.
 
