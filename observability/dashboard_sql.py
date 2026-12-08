@@ -66,7 +66,7 @@ summary AS (
  CASE WHEN EXISTS(SELECT 1 FROM phases WHERE valor IS NOT NULL AND coletado_em>={START}) THEN 100.0*COALESCE((SELECT SUM(n>=2) FROM counts),0)/NULLIF((SELECT COUNT(*) FROM inventory),0) END pct_reincidencia,
  (SELECT COUNT(*) FROM raw WHERE coletado_em>={START}) amostras
 ),
-recent_events AS (SELECT * FROM events ORDER BY confirmed_ts DESC LIMIT 50)
+recent_events AS (SELECT * FROM confirmations ORDER BY confirmed_ts DESC LIMIT 50)
 SELECT s.*,
  CASE e.severity WHEN 3 THEN 'Crítico' WHEN 2 THEN 'Moderado' WHEN 1 THEN 'Atenção' END Nivel,
  CASE WHEN e.tipo='temperatura' THEN 'Temperatura' WHEN e.tipo='corrente' THEN 'Sobrecarga' END Alerta,

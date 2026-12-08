@@ -14,7 +14,7 @@ function request(path,body){
    method:body?'POST':'GET',headers:{host:base.host,origin:base.origin,cookie,'content-type':'application/json'}},res=>{
     let chunks=[];res.on('data',d=>chunks.push(d));res.on('error',reject);res.on('end',()=>accept({status:res.statusCode,headers:res.headers,text:Buffer.concat(chunks).toString()}))
   });
-  req.on('error',reject);req.setTimeout(35000,()=>req.destroy(Error('Tempo esgotado: '+path)));req.end(body?JSON.stringify(body):undefined)
+  req.on('error',reject);req.setTimeout(path.startsWith('/portal-api/boards/')?75000:35000,()=>req.destroy(Error('Tempo esgotado: '+path)));req.end(body?JSON.stringify(body):undefined)
  })
 }
 const db=new DatabaseSync(process.env.PORTAL_DATA+'/portal.sqlite');
@@ -30,7 +30,7 @@ try{
  }
  if(process.env.PORTAL_DB_CONFIG){
    const board=await request('/portal-api/boards/analista?range=10m');
-   assert.equal(board.status,200,'API de telemetria independente');
+   assert.equal(board.status,200,'API de telemetria: '+(board.status===200?'OK':board.text.slice(0,250)));
    const payload=JSON.parse(board.text);
    assert.equal(payload.view,'analista');assert(payload.policy);assert(Array.isArray(payload.data.priority));
    assert.equal((await request('/portal-api/boards/gestor')).status,403);

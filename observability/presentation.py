@@ -18,7 +18,7 @@ def layout(d):
             p['gridPos']['y'] -= 3
     if uid == 'eletrometry-visao-geral':
         titles({1:'Cabines com leitura acima do limite', 2:'Cabines na faixa crítica',
-                3:'Cabines sem leitura recente', 4:'Confirmações críticas no período',
+                3:'Cabines sem leitura recente', 4:'Episódios críticos no período',
                 5:'Prioridade de atendimento por cabine', 6:'Últimas confirmações por regra e fase'})
         override(panels[5], 'Situacao', displayName='Última leitura')
         override(panels[5], 'Proximo_passo', displayName='Próxima ação')
@@ -29,9 +29,9 @@ def layout(d):
             for p in panels.values():
                 if p['id'] in (24,25): override(p,f,noValue='Sem medições')
     elif uid == 'eletrometry-gestor':
-        titles({1:'Confirmações críticas no período',2:'Condição observada da planta',
-                3:'Tempo de exposição confirmado · horas-cabine',5:'Confirmações por grandeza e nível',
-                6:'Cabines com mais confirmações',7:'Exposição confirmada por cabine',
+        titles({1:'Episódios críticos no período',2:'Condição observada da planta',
+                3:'Tempo de exposição confirmado · horas-cabine',5:'Episódios por grandeza e nível',
+                6:'Cabines com mais episódios',7:'Exposição confirmada por cabine',
                 8:'Prioridades da planta · abrir histórico'})
         from build_management import simple_overview
         priorities = next(p for p in simple_overview()['panels'] if p['id']==5)
@@ -72,16 +72,15 @@ def layout(d):
                 if p['gridPos']['y']>=18:p['gridPos']['y']+=4
             move(6,0,7,8,9);move(36,8,7,8,9);move(8,16,7,8,9);move(9,0,16,24,4)
         else:
-            titles({1:'Confirmações por regra e fase',7:'Confirmações por hora',8:'Quando cada regra foi confirmada'})
+            titles({1:'Episódios no período',7:'Episódios por hora',8:'Histórico de episódios'})
             from build_dashboard import metric
             panels[35]=metric(35,'Dias com medições válidas','dias_observados',(0,0,6,4),'short',0)
             for x,id_ in enumerate([1,2,3,4]):
                 move(id_,6+x*4,0,4 if x<3 else 6,4)
             move(6,0,4,12,8);move(36,12,4,12,8);move(8,0,12,24,8);move(7,0,20,24,7)
-            q=panels[8]['targets'][0]['rawSql'].replace('Confirmado,tipo Tipo','Confirmado,regra Regra,tipo Tipo')
-            source(8,q)
+
     elif uid=='eletrometry-tendencias':
-        titles({5:'Grandeza com mais confirmações',7:'Cobertura para projetar',8:'Confirmações mensais',9:'Corrente média mensal'})
+        titles({5:'Grandeza com mais episódios',7:'Cobertura para projetar',8:'Episódios mensais',9:'Corrente média mensal'})
         for i in (1,2):
             override(panels[i],'Variacao_percentual',displayName='Variação sobre o período anterior',noValue='Sem base anterior')
         panels[7]['targets'][0]['rawSql']=panels[7]['targets'][0]['rawSql'].replace("ELSE 'Histórico insuficiente'", "ELSE CONCAT((SELECT COUNT(*) FROM history WHERE dias>=20), '/3 meses com 20 dias')")
@@ -98,5 +97,5 @@ def layout(d):
     if uid in ('eletrometry-cabines','eletrometry-visao-geral'):
         d['refresh']='30s'
     d['panels']=list(panels.values())
-    d['description']='Regras ELT '+sql.active_policy.revision+' · confirmações independentes por regra e fase.'
+    d['description']='Regras ELT '+sql.active_policy.revision+' · episódios consolidados por cabine, grandeza e fase.'
     return d

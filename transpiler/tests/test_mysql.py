@@ -120,10 +120,34 @@ class MySQLTests(unittest.TestCase):
             cur.execute(rule['sql'], {'start':self.start, 'end':self.start+timedelta(minutes=1)})
             expected.extend((r['regra'], r['fase'], r['confirmado_em']) for r in cur)
             cur.close()
-        actual = [(r['Regra'],r['Fase'],r['Confirmado']) for r in fetch(published['events'])]
+        actual = [(r['Regra'],r['Fase'],r['Confirmado']) for r in fetch(catalogue['queries']['analista']['overview'])]
         self.assertCountEqual(actual, expected)
         self.assertEqual(len(actual), 3)
         self.assertEqual(fetch(published['counts'])[0]['criticos'], 1)
+        def verify(total, seconds, recurring):
+            self.assertEqual(fetch(published['counts'])[0]['total'], total)
+            self.assertEqual(len(fetch(published['events'])), total)
+            self.assertAlmostEqual(float(fetch(published['hours'])[0]['Horas'])*3600, seconds, places=2)
+            summary=fetch(catalogue['queries']['analista']['overview'])[0]
+            self.assertAlmostEqual(float(summary['pct_reincidencia']), recurring, places=2)
+        verify(1,15,0)
+        self.insert(20,a=40)
+        for sec in (25,30,35):
+            self.insert(sec,a=94)
+        verify(2,25,100/3)
+        for sec in (45,50,55):
+            self.insert(sec,a=94)
+        verify(3,35,100/3)
+
+        self.setUp()
+        for sec, temp in [(0,74),(5,74),(10,74),(15,94),(20,94),(25,94),(30,74)]:
+            self.insert(sec,a=temp)
+        verify(1,30,0)
+        self.assertEqual(fetch(published['counts'])[0]['criticos'],1)
+        self.setUp()
+        for sec in (0,5,10,15):
+            self.insert(sec,a=94,b=94)
+        verify(2,15,100/3)
 
     def test_zero_duration_and_specific_phase(self):
         self.insert(0, a=95, b=95)

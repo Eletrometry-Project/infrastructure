@@ -75,11 +75,15 @@ docker run -d --name "$name" --restart unless-stopped --read-only --cap-drop ALL
   -e PORTAL_ORIGIN="https://$public" -e GRAFANA_URL="$grafana_url" -e GRAFANA_CANONICAL_URL="$canonical" "$image" >/dev/null
 ok=false
 for _ in $(seq 1 20); do
-  if curl -fsS --noproxy '*' --connect-to "$public:443:127.0.0.1:443" --cacert "$tls/portal.crt" "https://$public/portal-api/config" | grep -q '"telemetry":true'; then ok=true; break; fi
+  if curl -fs --max-time 5 --noproxy '*' --connect-to "$public:443:127.0.0.1:443" --cacert "$tls/portal.crt" "https://$public/portal-api/config" | grep -q '"telemetry":true'; then ok=true; break; fi
   sleep 1
 done
 if ! "$ok"; then docker logs --tail 12 "$name"; rollback; exit 1; fi
-docker exec "$name" node smoke.mjs
+if ! docker exec "$name" node smoke.mjs; then
+  docker logs --tail 40 "$name" >&2
+  rollback
+  exit 1
+fi
 trap - ERR
 docker rm "$old" >/dev/null 2>&1 || true
 echo "Portal HTTPS ativo na EC2: https://$public"

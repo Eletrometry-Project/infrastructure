@@ -71,7 +71,7 @@ export function ConsoleShell({view,person,to,open,Icon,children}){
         <button className="drawerTrigger" ref={mobileTrigger} onClick={()=>setDrawer(true)} aria-controls="nav-movel" aria-expanded={drawer} aria-label="Abrir navegação"><Icon n="menu"/></button>
         <span>Dashboards</span><i>/</i><strong>{views[view].role}</strong>
       </div><button className="profileButton" onClick={()=>open('account')}><span aria-hidden="true">{(person.name||'?').trim().slice(0,1).toUpperCase()}</span>{person.name}</button></div>
-      <main>{children}</main>
+      <main key={view} className="boardScroll" tabIndex={0} aria-label={views[view].title}>{children}</main>
     </div>
   </div>
 }

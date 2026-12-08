@@ -13,13 +13,33 @@ data "archive_file" "lambda" {
   }
 }
 
-resource "aws_s3_bucket" "rules" {
-  bucket_prefix = "${var.name}-"
-  force_destroy = false
+# Learner Lab denies GetBucketObjectLockConfiguration on its provisioning identity.
+# Keep the name stable across retries. Buckets and their versions survive destroy.
+resource "terraform_data" "bucket_namespace" {}
+
+locals {
+  bucket_name = "${var.name}-${substr(replace(terraform_data.bucket_namespace.id, "-", ""), 0, 20)}"
+  bucket_arn  = "arn:aws:s3:::${terraform_data.rules.output}"
+}
+
+resource "terraform_data" "rules" {
+  input            = local.bucket_name
+  triggers_replace = [local.bucket_name, var.account_id, var.region]
+
+  provisioner "local-exec" {
+    command     = "python create_bucket.py"
+    working_dir = path.module
+    environment = {
+      ELT_BUCKET  = local.bucket_name
+      ELT_REGION  = var.region
+      ELT_OWNER   = var.account_id
+      ELT_PROFILE = var.cli_profile == null ? "" : var.cli_profile
+    }
+  }
 }
 
 resource "aws_s3_bucket_public_access_block" "rules" {
-  bucket                  = aws_s3_bucket.rules.id
+  bucket                  = terraform_data.rules.output
   block_public_acls       = true
   block_public_policy     = true
   ignore_public_acls      = true
@@ -27,21 +47,21 @@ resource "aws_s3_bucket_public_access_block" "rules" {
 }
 
 resource "aws_s3_bucket_ownership_controls" "rules" {
-  bucket = aws_s3_bucket.rules.id
+  bucket = terraform_data.rules.output
   rule {
     object_ownership = "BucketOwnerEnforced"
   }
 }
 
 resource "aws_s3_bucket_versioning" "rules" {
-  bucket = aws_s3_bucket.rules.id
+  bucket = terraform_data.rules.output
   versioning_configuration {
     status = "Enabled"
   }
 }
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "rules" {
-  bucket = aws_s3_bucket.rules.id
+  bucket = terraform_data.rules.output
   rule {
     apply_server_side_encryption_by_default {
       sse_algorithm = "AES256"
@@ -50,7 +70,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "rules" {
 }
 
 resource "aws_s3_bucket_policy" "tls" {
-  bucket = aws_s3_bucket.rules.id
+  bucket = terraform_data.rules.output
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -58,7 +78,7 @@ resource "aws_s3_bucket_policy" "tls" {
       Effect    = "Deny"
       Principal = "*"
       Action    = "s3:*"
-      Resource  = [aws_s3_bucket.rules.arn, "${aws_s3_bucket.rules.arn}/*"]
+      Resource  = [local.bucket_arn, "${local.bucket_arn}/*"]
       Condition = { Bool = { "aws:SecureTransport" = "false" } }
     }]
   })
@@ -106,12 +126,12 @@ resource "aws_lambda_permission" "s3" {
   action         = "lambda:InvokeFunction"
   function_name  = aws_lambda_function.compiler.function_name
   principal      = "s3.amazonaws.com"
-  source_arn     = aws_s3_bucket.rules.arn
+  source_arn     = local.bucket_arn
   source_account = var.account_id
 }
 
 resource "aws_s3_bucket_notification" "rules" {
-  bucket = aws_s3_bucket.rules.id
+  bucket = terraform_data.rules.output
   lambda_function {
     lambda_function_arn = aws_lambda_function.compiler.arn
     events              = ["s3:ObjectCreated:*"]
@@ -127,4 +147,12 @@ resource "aws_s3_bucket_notification" "rules" {
     aws_s3_bucket_server_side_encryption_configuration.rules,
     aws_s3_bucket_policy.tls,
   ]
+}
+
+# Preserve any bucket recorded by earlier module versions.
+removed {
+  from = aws_s3_bucket.rules
+  lifecycle {
+    destroy = false
+  }
 }

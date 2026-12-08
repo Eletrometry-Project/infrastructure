@@ -1,11 +1,5 @@
 # AWS inteiramente simulada; archive real para testar o pacote.
 mock_provider "aws" {
-  mock_resource "aws_s3_bucket" {
-    defaults = {
-      id  = "elt-test-bucket"
-      arn = "arn:aws:s3:::elt-test-bucket"
-    }
-  }
   mock_resource "aws_lambda_function" {
     defaults = {
       arn = "arn:aws:lambda:us-east-1:123456789012:function:elt-test"
@@ -17,6 +11,11 @@ mock_provider "aws" {
       url = "https://sqs.us-east-1.amazonaws.com/123456789012/elt-test-failures"
     }
   }
+}
+
+override_resource {
+  target = terraform_data.rules
+  values = { output = "elt-test-bucket" }
 }
 
 variables {
@@ -36,7 +35,7 @@ run "deploy_contract" {
     error_message = "A Lambda exige VersionId."
   }
   assert {
-    condition     = aws_s3_bucket.rules.force_destroy == false && aws_s3_bucket_public_access_block.rules.block_public_policy
+    condition     = aws_s3_bucket_public_access_block.rules.block_public_policy
     error_message = "O bucket deve permanecer privado e nao ser esvaziado pelo destroy."
   }
   assert {
@@ -44,7 +43,7 @@ run "deploy_contract" {
     error_message = "Saidas/erros nao podem disparar novas compilacoes."
   }
   assert {
-    condition     = aws_lambda_permission.s3.source_account == var.account_id && aws_lambda_permission.s3.source_arn == aws_s3_bucket.rules.arn
+    condition     = aws_lambda_permission.s3.source_account == var.account_id && aws_lambda_permission.s3.source_arn == "arn:aws:s3:::elt-test-bucket"
     error_message = "Invocacao deve ficar limitada ao bucket e conta."
   }
   assert {

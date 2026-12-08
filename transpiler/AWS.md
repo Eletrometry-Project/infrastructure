@@ -14,7 +14,7 @@ A implantação é código pronto para aplicar; os testes no Actions usam AWS si
 | Conta de destino | Confira `aws_account_id` em `infra/terraform.tfvars`; não reutilize o ID de outra pessoa. |
 | Role da Lambda | Por padrão usa `arn:aws:iam::<conta>:role/LabRole`. A existência do nome NÃO garante que esteja autorizada. |
 | GitHub Actions | Para os testes, apenas Actions habilitado no repositório. Não precisa de secrets AWS. |
-| Python + boto3 | Opcionais para o teste automático real; não necessários para o Terraform empacotar a Lambda. |
+| Python 3 e AWS CLI v2 | Usados na criação idempotente do bucket durante o apply. O teste de ponta a ponta também usa boto3. |
 
 Se seu laboratório fornecer outra role, acrescente ao seu arquivo de variáveis existente:
 

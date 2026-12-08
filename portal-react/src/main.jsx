@@ -3,6 +3,8 @@ import {createRoot} from 'react-dom/client';
 import {views,target,cabins,periods} from './data.js';
 import './style.css';
 import './console.css';
+import './night.css';
+import './layout.css';
 import {ConsoleShell,CircuitMark} from './Navigation.jsx';
 import {Boards} from './ConsoleBoards.jsx';
 import {LiveDashboard} from './LiveDashboard.jsx';
@@ -13,14 +15,47 @@ function Logo(){return <a href="#/" className="logo"><span><I n="bolt"/></span>E
 function route(){const [path,search='']=location.hash.slice(1).split('?');return {page:(path||'/').split('/')[1]||'home',params:new URLSearchParams(search)}}
 function useRoute(){const [r,set]=useState(route);useEffect(()=>{const fn=()=>{set(route());window.scrollTo(0,0)};addEventListener('hashchange',fn);return()=>removeEventListener('hashchange',fn)},[]);return r}
 const url=(v,c='cabine-002',t='10m',live)=>'#/'+v+'?'+new URLSearchParams({cab:c,tempo:t,...(live===undefined?{}:{fonte:live?'laboratorio':'demo'})});
-function Landing({open,home}){return <><header><Logo/><nav><a href="#servicos" onClick={e=>{e.preventDefault();document.querySelector('#servicos').scrollIntoView({behavior:'smooth'})}}>Serviços</a><a href={home}>Dashboards</a><button onClick={()=>open('contact')}>Fale conosco</button></nav><div className="auth"><button onClick={()=>open('login')}>Login</button><button className="outline" onClick={()=>open('register')}>Registre-se <I n="arrow" size={15}/></button></div></header><main className="landing"><section className="hero"><div><div className="eyebrow"><i/> TELEMETRIA INDUSTRIAL</div><h1>Conheça o pulso<br/>da sua <em>operação.</em></h1><p>Corrente, temperatura e alertas das suas cabines elétricas em uma visão clara. Descubra onde agir, da planta até cada fase.</p><div className="actions"><a className="primary" href={home}>Explorar dashboards <I n="arrow"/></a><button className="soft" onClick={()=>open('contact')}>Fale conosco</button></div></div><figure className="blueprint"><figcaption><span>FIG. 01</span> CABINE TRIFÁSICA</figcaption><img src="./cabine.svg" alt="Diagrama técnico de uma cabine elétrica com sensores, fases e carga"/><div className="caption"><span>ENG / ELT — 001</span><span>VISTA ISOMÉTRICA</span></div></figure></section><section className="services" id="servicos"><div className="eyebrow"><i/> SERVIÇOS</div><h2>Da medição à decisão.</h2><div className="serviceGrid">{[['pulse','01','Monitoramento','Acompanhe corrente e temperatura das fases e localize desvios na cabine.','investigar'],['grid','02','Gestão da planta','Compare as cabines por alertas e tempo de exposição ao risco.','gestor'],['chart','03','Análise histórica','Investigue quando os eventos começaram e como as leituras evoluíram.','historico']].map(([ic,no,title,desc,page])=><a key={no} href={url(page)}><div><I n={ic}/><small>{no} / 03</small></div><h3>{title} ↗</h3><p>{desc}</p></a>)}</div></section></main><footer><Logo/><span>Monitoramento de cabines elétricas</span></footer></>}
+const services = [
+  ['pulse', 'Monitoramento', 'Acompanhe corrente e temperatura das fases e localize desvios na cabine.', 'investigar'],
+  ['grid', 'Gestão da planta', 'Compare as cabines por alertas e tempo de exposição ao risco.', 'gestor'],
+  ['chart', 'Análise histórica', 'Investigue quando os eventos começaram e como as leituras evoluíram.', 'historico']
+];
+function Landing({open,home}){
+  const servicesRef=React.useRef(null);
+  function showServices(event){
+    event.preventDefault();
+    servicesRef.current.focus({preventScroll:true});
+    servicesRef.current.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+  }
+  return <div className="portalHome">
+    <header><Logo/><nav aria-label="Navegação principal"><a href="#servicos" onClick={showServices}>Serviços</a><a href={home}>Dashboards</a><button onClick={()=>open('contact')}>Fale conosco</button></nav>
+      <div className="auth"><button onClick={()=>open('login')}>Login</button><button className="outline" onClick={()=>open('register')}>Registre-se <I n="arrow" size={15}/></button></div>
+    </header>
+    <main className="landing">
+      <section className="hero" aria-labelledby="home-title">
+        <div className="heroCopy"><div className="eyebrow"><i/> Telemetria industrial</div>
+          <h1 id="home-title">Conheça o pulso<br/>da sua <em>operação.</em></h1>
+          <p>Corrente, temperatura e alertas das suas cabines elétricas em uma visão clara. Descubra onde agir, da planta até cada fase.</p>
+          <div className="actions"><a className="primary" href={home}>Explorar dashboards <I n="arrow"/></a><button className="soft" onClick={()=>open('contact')}>Fale conosco</button></div>
+        </div>
+        <figure className="blueprint"><img src="./cabine.svg" alt="Diagrama de uma cabine elétrica com sensores, fases e carga"/><figcaption>Cabine trifásica</figcaption></figure>
+      </section>
+      <section className="services" id="servicos" ref={servicesRef} tabIndex={-1} aria-labelledby="services-title">
+        <h2 id="services-title">Da medição à decisão.</h2>
+        <div className="serviceGrid">{services.map(([icon,title,desc,page])=><a key={page} href={url(page)}>
+          <div><I n={icon}/><I n="arrow" size={18}/></div><h3>{title}</h3><p>{desc}</p>
+        </a>)}</div>
+      </section>
+    </main><footer><Logo/><span>Monitoramento de cabines elétricas</span></footer>
+  </div>
+}
 async function api(path,body){const r=await fetch('/portal-api/'+path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,credentials:'same-origin'});if(!r.headers.get('content-type')?.includes('application/json'))throw Error('Serviço disponível na instalação do portal.');let d=await r.json();if(!r.ok)throw Error(d.error||'Serviço indisponível.');return d}
 function Workspace({r,person,aws,connected,telemetry,base,connect,open}){
  const view=views[r.page]?r.page:'analista',def=views[view];
  const cab=cabins.find(c=>c.id===r.params.get('cab'))||cabins[1];
- const range=periods.find(p=>p[0]===r.params.get('tempo'))?.[0]||(view==='tendencias'?'90d':'10m');
+ const range=periods.find(p=>p[0]===r.params.get('tempo'))?.[0]||(view==='tendencias'?'180d':'10m');
  const live=r.params.has('fonte')?r.params.get('fonte')==='laboratorio':aws||telemetry;
- const to=(v,c=cab.id,t=range,l=live)=>url(v,c,t,l);
+ const to=(v,c=cab.id,t=v==='tendencias'&&v!==view?'180d':range,l=live)=>url(v,c,t,l);
  const go=c=>{location.hash=to(def.role==='Gestor'?'historico':'investigar',c)};
  const fleet=['gestor','analista'].includes(view);
  const grafana=target(view,cab.id,range);

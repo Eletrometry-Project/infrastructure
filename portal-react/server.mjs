@@ -51,7 +51,7 @@ async function gf(req,path,opts={}){if(!upstream)fail(503,'Configure GRAFANA_URL
 
 const json=(res,data,status=200)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(data))};
 async function snapshot(req,search){
- const periods={'10m':600,'1h':3600,'24h':86400,'7d':604800,'30d':2592000,'90d':7776000};let seconds=periods[search.get('range')]||600;
+ const periods={'10m':600,'1h':3600,'24h':86400,'7d':604800,'30d':2592000,'90d':7776000,'180d':15552000};let seconds=periods[search.get('range')]||600;
  // Use the provisioned priority table, under the current Grafana reader session.
  const meta=await gf(req,'/api/dashboards/uid/eletrometry-visao-geral');if(!meta.ok)fail(meta.status,'Entre no Grafana para ler as prioridades.');let dash=await meta.json(),t=dash.dashboard?.panels.find(p=>p.id===5)?.targets[0];if(!t?.rawSql)fail(409,'Instale a revisão das cinco dashboards.');
  let end=Date.now(),start=end-seconds*1000,rawSql=t.rawSql.replaceAll('${__from}',String(start)).replaceAll('${__to}',String(end));

@@ -113,8 +113,8 @@ def install(validate=False):
     print('CONFIRMADO: 5/5 dashboards da entrega v6 carregadas no Grafana.' if validate else 'Arquivos gravados; carregamento nao verificado.')
     for d in dashboards: print(d['title'], '/d/'+d['uid'])
     print('Backup local:',backup)
-    print('Visão geral: /d/eletrometry-visao-geral?theme=light')
-    print('Cabine: /d/eletrometry-cabines?var-cabine=cabine-001&theme=light')
+    print('Visão geral: /d/eletrometry-visao-geral?theme=dark')
+    print('Cabine: /d/eletrometry-cabines?var-cabine=cabine-001&theme=dark')
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser();parser.add_argument('--validate',action='store_true');args=parser.parse_args()

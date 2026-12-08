@@ -1,7 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {cabins,events,rangeMinutes} from './data.js';
 const number=(v,d=1)=>v.toLocaleString('pt-BR',{maximumFractionDigits:d});
-const colors=['#36376c','#e9a21a','#39a799'];
+const colors=['#55cfc8','#ffbe72','#ad99ff'];
 const labels=['Atenção','Moderado','Crítico'];
 const color=s=>({'Crítico':'#e54c4e','Atenção':'#e7af19','Moderado':'#eb852f','Normal':'#26a65e'}[s]||'#8191a2');
 export function Card({title,value,note}){return <article className="metricBox"><span>{title}</span><strong>{value}</strong>{note&&<small>{note}</small>}</article>}

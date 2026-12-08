@@ -13,6 +13,7 @@ module "transpiler" {
   source = "./modules/transpiler"
 
   name            = "eletrometry-${var.environment}-elt"
+  cli_profile     = var.aws_profile
   account_id      = var.aws_account_id
   region          = var.aws_region
   lambda_role_arn = coalesce(var.transpiler_lambda_role_arn, "arn:aws:iam::${var.aws_account_id}:role/LabRole")

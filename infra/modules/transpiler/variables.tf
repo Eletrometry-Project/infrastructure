@@ -35,3 +35,8 @@ variable "package_path" {
   description = "Caminho local do ZIP; manter entre plan e apply."
   type        = string
 }
+
+variable "cli_profile" {
+  type    = string
+  default = null
+}

@@ -1,5 +1,5 @@
 output "bucket_name" {
-  value = aws_s3_bucket.rules.id
+  value = terraform_data.rules.output
 }
 
 output "function_name" {
@@ -22,12 +22,12 @@ output "role_policy_example" {
       {
         Effect   = "Allow"
         Action   = ["s3:GetObjectVersion"]
-        Resource = ["${aws_s3_bucket.rules.arn}/entrada/*"]
+        Resource = ["${local.bucket_arn}/entrada/*"]
       },
       {
         Effect   = "Allow"
         Action   = ["s3:PutObject"]
-        Resource = ["${aws_s3_bucket.rules.arn}/saida/*", "${aws_s3_bucket.rules.arn}/erros/*"]
+        Resource = ["${local.bucket_arn}/saida/*", "${local.bucket_arn}/erros/*"]
       },
       {
         Effect   = "Allow"

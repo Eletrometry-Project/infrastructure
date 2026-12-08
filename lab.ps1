@@ -1,6 +1,6 @@
 # Windows PowerShell 5.1 / PowerShell 7. Administracao e testes usam SSM (HTTPS).
 param(
-    [ValidateSet('subir','atualizar','status','testar','simular','iniciar','parar','logs','entrar','acesso','paineis','reparar-paineis','liberar-ip','dashboards','portal','perfil-portal','verificar-portal')]
+    [ValidateSet('subir','atualizar','status','testar','simular','iniciar','parar','logs','entrar','acesso','paineis','reparar-paineis','liberar-ip','dashboards','portal','perfil-portal','verificar-portal','historico-demo')]
     [string]$Acao = 'status',
     [ValidateRange(1,600)][int]$Duracao = 120,
     [ValidateSet('normal','criticidades')][string]$Cenario = 'normal',
@@ -9,6 +9,10 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $env:AWS_PAGER = ''
+$env:PYTHONIOENCODING = 'utf-8'
+$env:PYTHONUTF8 = '1'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$OutputEncoding = [Console]::OutputEncoding
 $infra = Join-Path $PSScriptRoot 'infra'
 function Assert-Exit([string]$Etapa) {
     if ($LASTEXITCODE -ne 0) { throw "$Etapa falhou (codigo $LASTEXITCODE)." }
@@ -211,7 +215,7 @@ PYCODE
         }
         # So executa apos as tres transferencias passarem pela verificacao de integridade.
         Invoke-Remote "set -e; /opt/eletrometry-observability/venv/bin/python $remote/install_dashboards.py --validate; cp $remote/dashboards/*.json /opt/eletrometry-observability/dashboards/; rm -rf $remote" 900
-        Write-Host "Abra: $($lab.grafana_url)/d/eletrometry-visao-geral?theme=light"
+        Write-Host "Abra: $($lab.grafana_url)/d/eletrometry-visao-geral?theme=dark"
     }
     'reparar-paineis' {
         $script:instanceId=$lab.observability_instance_id
@@ -248,6 +252,11 @@ PYCODE
     }
     'status' { Invoke-Remote "test -f /opt/eletrometry/lab_remote.py || { echo 'Execute .\lab.ps1 atualizar primeiro.'; exit 1; }; $python status"; Invoke-PanelStatus }
     'testar' { Invoke-Remote "$python testar" 240 }
+    'historico-demo' {
+        $bytes = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'scripts/historico_demo.py'))
+        $encoded = [Convert]::ToBase64String($bytes)
+        Invoke-Remote "set -eu; printf '%s' '$encoded' | base64 --decode | /opt/eletrometry/venv/bin/python -" 600
+    }
     'simular' { Invoke-Remote "$python simular --duration $Duracao --scenario $Cenario" ($Duracao + 240) }
     'iniciar' { Invoke-Remote 'systemctl enable --now eletrometry-consumer eletrometry-simulator; systemctl is-active eletrometry-consumer eletrometry-simulator' }
     'parar' { Invoke-Remote 'systemctl disable --now eletrometry-simulator; echo Simulador parado. Consumidor continua esvaziando a fila.' }

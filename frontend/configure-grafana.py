@@ -42,6 +42,7 @@ for role in ['Analista','Gestor']:
 drop=Path('/etc/systemd/system/grafana-server.service.d/eletrometry-frontend.conf')
 drop.parent.mkdir(exist_ok=True)
 config=f"""[Service]
+Environment=GF_USERS_DEFAULT_THEME=dark
 Environment=GF_AUTH_PROXY_ENABLED=true
 Environment=GF_AUTH_PROXY_HEADER_NAME=X-Eletrometry-Reader
 Environment=GF_AUTH_PROXY_HEADER_PROPERTY=username
